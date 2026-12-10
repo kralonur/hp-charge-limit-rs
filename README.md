@@ -187,6 +187,7 @@ prove charge blocking.
 | model | board | BIOS | OS | inhibit (running) | hold (off) |
 |---|---|---|---|---|---|
 | OmniBook 3 14-ha0xxx | 8E2D | F.06 | NixOS | works | works (blocks charging) |
+| HP Envy 17-cr0xxx (17t-cr000) | 8A2E | F.37 | Arch Linux | works: +0 mWh in 5 min while running ([#21](https://github.com/kralonur/hp-charge-limit-rs/issues/21)) | hold not tested; shutdown behavior unverified |
 | Victus 16-r1xxx | 8C99 | F.16 | Linux | works | works (blocks charging) |
 | Victus 16-r0xxx | 8BC2 | F.30 | Arch Linux | works | off behavior unverified; hold adds +240 mWh in 5 min while running (about 2.88 W) |
 | Victus 16-s0xxx | 8BD4 | F.29 | Windows | works: +0 mWh in 5 min while running ([#20](https://github.com/kralonur/hp-charge-limit-rs/issues/20)) | not tested |
