@@ -635,7 +635,7 @@ fn main() {
             gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| Dashboard::new(window, cx))
             })
-            .expect("could not open the HP Charge Limit window");
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
 }

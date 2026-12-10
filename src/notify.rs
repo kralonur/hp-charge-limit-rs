@@ -105,7 +105,10 @@ pub async fn run() -> Result<()> {
         .await
         .context("no session bus: run this as your desktop user, inside a login session")?;
     session
-        .request_name_with_flags("io.github.kralonur.HpChargeLimit.Notify", RequestNameFlags::DO_NOT_QUEUE)
+        .request_name_with_flags(
+            "io.github.kralonur.HpChargeLimit.Notify",
+            RequestNameFlags::DO_NOT_QUEUE,
+        )
         .await
         .context(
             "A charge-limit notification listener may already be running in this desktop session",
