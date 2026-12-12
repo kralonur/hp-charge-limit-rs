@@ -20,19 +20,8 @@ on:
       - 'README.md'
       - 'LICENSE-*'
       - '.github/workflows/desktop.yml'
+  # Both jobs are required on main, including for documentation-only PRs.
   pull_request:
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'src/**'
-      - 'tests/**'
-      - 'desktop/**'
-      - 'gui/**'
-      - 'protocol/**'
-      - 'packaging/**'
-      - 'README.md'
-      - 'LICENSE-*'
-      - '.github/workflows/desktop.yml'
   workflow_dispatch:
   workflow_call:
 

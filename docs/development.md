@@ -12,9 +12,14 @@ the Windows GUI/tray ZIP and unsigned Inno Setup installer. Successful optional 
 CLI publication. Optional failures do not block the CLI
 release.
 
-Set the version in the root `Cargo.toml`, refresh all three `Cargo.lock`
-files (root, `desktop/`, and `gui/`, which also lock the path dependency on
-the core crate), commit, then push a matching new version tag to GitHub:
+Use a pull request with a descriptive title and label it `bug`,
+`enhancement` or `documentation` for GitHub's generated release notes.
+Other changes appear under Maintenance. Wait for both desktop checks.
+Prefer squash for a single change; rebase when the commits stand on their own.
+
+Set the version in the root `Cargo.toml` and refresh the root `Cargo.lock`.
+Verify all three workspaces with `--locked`. After the version PR merges,
+tag the merged commit on an up-to-date local `main`:
 
 ```sh
 version=$(cargo pkgid | cut -d'#' -f2)
