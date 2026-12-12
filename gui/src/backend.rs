@@ -21,6 +21,7 @@ pub struct Snapshot {
     pub startup: Option<Result<bool, String>>,
     pub removable: bool,
     pub bypass: bool,
+    pub applied_bypass: Option<bool>,
     pub last_off: Option<String>,
     pub next_check_unix_ms: Option<u64>,
 }
@@ -75,6 +76,7 @@ impl Snapshot {
             startup: data.startup,
             removable: data.removable,
             bypass: data.bypass,
+            applied_bypass: data.applied_bypass,
             last_off: data.last_off,
             next_check_unix_ms: data.next_check_unix_ms,
         };

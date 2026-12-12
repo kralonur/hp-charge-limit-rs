@@ -88,25 +88,17 @@ pub struct BatterySnapshot {
     pub model: Option<String>,
 }
 
-#[cfg(target_os = "linux")]
-pub fn battery_snapshot() -> BatterySnapshot {
-    BatterySnapshot {
-        capacity: capacity(),
-        on_ac: on_ac(),
-        status: status(),
-        health: health(),
-        cycles: cycles(),
-        power_watts: power_watts(),
-        energy: energy(),
-        voltage: voltage(),
-        manufacturer: manufacturer(),
-        model: model(),
-    }
-}
-
 /// What the limiter needs each cycle.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
     pub capacity: u8,
     pub on_ac: bool,
+}
+
+pub fn reading() -> Option<Reading> {
+    let (capacity, on_ac) = brief_reading();
+    Some(Reading {
+        capacity: capacity?,
+        on_ac,
+    })
 }

@@ -67,7 +67,7 @@ fn console(o: &DaemonOpts) -> Result<()> {
         !matches!(state.as_str(), "active" | "starting"),
         "the {SERVICE} service is {state}; two loops would fight over the mode, so stop it first (sc.exe stop {SERVICE})"
     );
-    paths::secure_data_dir()?;
+    let _lock = super::lock_controller()?;
     let (tx, rx) = mpsc::channel();
     let _ = CONSOLE.set(Mutex::new(tx));
     unsafe { SetConsoleCtrlHandler(Some(console_ctrl), true) }.context("Ctrl+C handler")?;
@@ -173,15 +173,25 @@ fn run_service(o: &DaemonOpts) -> Result<()> {
         service_control_handler::register(SERVICE, handler).context("register service")?;
     // Without a directory only SYSTEM and Administrators control, the
     // service writes nothing and does not run (see `acl`).
-    let result = paths::secure_data_dir().and_then(|_| {
+    let result = super::lock_controller().and_then(|_lock| {
         log_to_file();
+        let stop_failure = paths::at(paths::STOP_FAILURE);
+        let _ = fs::remove_file(&stop_failure);
         let accept = ServiceControlAccept::STOP
             | ServiceControlAccept::PRESHUTDOWN
             | ServiceControlAccept::POWER_EVENT;
         handle
             .set_service_status(status(ServiceState::Running, accept, 0))
             .context("report running")?;
-        super::run_loop(o, rx)
+        // The loop returns only on a requested stop. A nonzero SCM code
+        // triggers automatic recovery, undoing the user's stop. Report a
+        // failed final write to the CLI separately, keyed by this service PID.
+        if let Err(error) = super::run_loop(o, rx) {
+            eprintln!("{error:#}");
+            fs::write(stop_failure, std::process::id().to_string())
+                .unwrap_or_else(|e| eprintln!("could not record stop failure: {e}"));
+        }
+        Ok(())
     });
     if let Err(e) = &result {
         eprintln!("daemon failed: {e:#}");

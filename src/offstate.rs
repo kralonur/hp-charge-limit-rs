@@ -37,8 +37,8 @@ impl Record {
     fn parse(line: &str) -> Option<Self> {
         let mut f = line.split_whitespace();
         Some(Record {
-            at: UNIX_EPOCH + Duration::from_secs(f.next()?.parse().ok()?),
-            energy: Energy::from_uwh(f.next()?.parse().ok()?),
+            at: UNIX_EPOCH.checked_add(Duration::from_secs(f.next()?.parse().ok()?))?,
+            energy: Energy::from_uwh(f.next()?.parse::<i64>().ok().filter(|&v| v >= 0)?),
             capacity: f.next()?.parse().ok()?,
             action: f.next()?.to_string(),
         })
@@ -92,4 +92,17 @@ pub fn report() -> Option<String> {
 /// The last `report` line, if any.
 pub fn last() -> Option<String> {
     paths::read_trimmed(&last_path())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_records_cannot_overflow_time_or_energy_delta() {
+        assert!(Record::parse("18446744073709551615 10000000 45 hold").is_none());
+        assert!(Record::parse("123 -9223372036854775808 45 hold").is_none());
+        let line = "123 10000000 45 hold\n";
+        assert_eq!(Record::parse(line).unwrap().to_line(), line);
+    }
 }

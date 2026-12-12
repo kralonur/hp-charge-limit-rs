@@ -12,6 +12,8 @@ pub const OFF_STATE: &str = "/var/lib/hp-charge-limit-rs/off-state";
 #[cfg(target_os = "linux")]
 pub const LOCK: &str = "/run/hp-charge-limit-rs.lock";
 #[cfg(target_os = "linux")]
+pub const DAEMON_LOCK: &str = "/run/hp-charge-limit-rs-daemon.lock";
+#[cfg(target_os = "linux")]
 pub const BYPASS: &str = "/run/hp-charge-limit-rs.bypass";
 #[cfg(target_os = "linux")]
 pub const NEXT_CHECK: &str = "/run/hp-charge-limit-rs.next-check";
@@ -22,6 +24,10 @@ pub const NEXT_CHECK: &str = "/run/hp-charge-limit-rs.next-check";
 pub const OFF_STATE: &str = "off-state";
 #[cfg(windows)]
 pub const LOG: &str = "daemon.log";
+#[cfg(windows)]
+pub const STOP_FAILURE: &str = "stop-failure";
+#[cfg(windows)]
+pub const DAEMON_LOCK: &str = "daemon.lock";
 #[cfg(windows)]
 pub const NEXT_CHECK: &str = "next-check";
 

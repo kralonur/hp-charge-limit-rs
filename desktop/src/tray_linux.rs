@@ -13,7 +13,14 @@ use std::time::Duration;
 /// ksni's D-Bus name contains the PID, so a fixed `id` cannot prevent a
 /// second tray. Hold an advisory lock for the process lifetime instead.
 struct SingleInstance {
-    _file: File,
+    file: File,
+}
+
+impl Drop for SingleInstance {
+    fn drop(&mut self) {
+        // A concurrently spawned child can hold a duplicate until exec.
+        let _ = self.file.unlock();
+    }
 }
 
 impl SingleInstance {
@@ -31,7 +38,7 @@ impl SingleInstance {
             .open(path)
             .map_err(|error| format!("Could not open the tray lock {}: {error}", path.display()))?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Self { _file: file })),
+            Ok(()) => Ok(Some(Self { file })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => {
                 Err(format!("Could not lock {}: {error}", path.display()))
@@ -229,17 +236,16 @@ mod tests {
 
     #[test]
     fn advisory_lock_is_exclusive() {
-        let path = std::env::temp_dir().join(format!(
-            "hp-charge-limit-tray-test-{}.lock",
-            std::process::id()
-        ));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tray.lock");
         let first = SingleInstance::acquire_at(&path)
             .unwrap()
             .expect("first lock");
         assert!(SingleInstance::acquire_at(&path).unwrap().is_none());
+        // Simulate a child holding a copy of the descriptor between fork and exec.
+        let _inherited = first.file.try_clone().unwrap();
         drop(first);
         assert!(SingleInstance::acquire_at(&path).unwrap().is_some());
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

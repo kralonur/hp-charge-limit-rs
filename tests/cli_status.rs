@@ -18,9 +18,17 @@ fn status_json_reads_battery_and_bypass_without_firmware_access() {
         ("status", "Not charging"),
         ("energy_now", "26000000"),
         ("voltage_now", "11490000"),
+        ("current_now", "2000000"),
+        ("charge_full", "4000"),
+        ("charge_full_design", "5000"),
+        ("cycle_count", "137"),
+        ("manufacturer", "HP"),
+        ("model_name", "test pack"),
     ] {
         fixture(&format!("sys/class/power_supply/BAT1/{name}"), value);
     }
+    fixture("sys/class/power_supply/BAT0/type", "Battery");
+    fixture("sys/class/power_supply/BAT0/capacity", "19");
     fixture("sys/class/power_supply/AC/type", "Mains");
     fixture("sys/class/power_supply/AC/online", "1");
     fixture("run/hp-charge-limit-rs.bypass", "");
@@ -50,6 +58,11 @@ fn status_json_reads_battery_and_bypass_without_firmware_access() {
     assert_eq!(full.battery.status.as_deref(), Some("Not charging"));
     assert_eq!(full.battery.energy_uwh, Some(26_000_000));
     assert_eq!(full.battery.voltage_uv, Some(11_490_000));
+    assert_eq!(full.battery.health, Some(80.0));
+    assert_eq!(full.battery.cycles, Some(137));
+    assert_eq!(full.battery.power_watts, Some(22.98));
+    assert_eq!(full.battery.manufacturer.as_deref(), Some("HP"));
+    assert_eq!(full.battery.model.as_deref(), Some("test pack"));
     assert!(full.battery.on_ac && full.bypass);
     assert_eq!(full.last_off.as_deref(), Some("off 12 min in hold"));
     assert!(full.driver_hint.is_none());
@@ -60,6 +73,13 @@ fn status_json_reads_battery_and_bypass_without_firmware_access() {
     assert!(brief.battery.energy_uwh.is_none());
     assert!(brief.settings.is_none() && brief.startup.is_none() && brief.last_off.is_none());
     assert!(brief.next_check_unix_ms.is_none());
+
+    fixture("sys/class/power_supply/BAT1/present", "0");
+    fixture("sys/class/power_supply/AC/scope", "Device");
+    let changed: StatusSnapshot = serde_json::from_slice(&status(&["--brief"])).unwrap();
+    assert_eq!(changed.battery.capacity, Some(19));
+    assert!(!changed.battery.on_ac);
+    fixture("sys/class/power_supply/BAT1/present", "1");
 
     let watch: WatchResult = serde_json::from_slice(&status(&["--watch", "1"])).unwrap();
     assert_eq!(watch.flow, "no charge flow");

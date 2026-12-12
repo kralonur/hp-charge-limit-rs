@@ -49,7 +49,10 @@ pub struct BatteryStatus {
 pub struct StatusSnapshot {
     pub api_version: u32,
     pub battery: BatteryStatus,
+    /// Requested by the user, including changes not yet applied.
     pub bypass: bool,
+    /// Last policy accepted by firmware, if reported by the running daemon.
+    pub applied_bypass: Option<bool>,
     pub service: ServiceStatus,
     pub settings: Option<Result<ChargeSettings, String>>,
     pub startup: Option<Result<bool, String>>,

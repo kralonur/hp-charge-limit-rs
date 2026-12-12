@@ -6,6 +6,7 @@ use crate::paths::{self, ACPI_CALL, LOCK};
 use anyhow::{Context, Result, anyhow, ensure};
 use std::fs::{self, File};
 use std::io::Read;
+use std::path::Path;
 
 mod signature;
 
@@ -101,16 +102,20 @@ fn checked_reply(cmd: &str, reply: &str) -> Result<Reply> {
 
 /// One ACPI method call through acpi_call; returns its reply text.
 fn acpi_call(cmd: &str) -> Result<String> {
-    let call = paths::at(ACPI_CALL);
+    call_locked(cmd, &paths::at(ACPI_CALL), &paths::at(LOCK))
+}
+
+fn call_locked(cmd: &str, call: &Path, lock: &Path) -> Result<String> {
     // acpi_call has one reply buffer for everyone: keep other instances
     // (daemon vs status) out between our write and read
-    let _lock = File::create(paths::at(LOCK)).and_then(|f| f.lock().map(|()| f));
-    fs::write(&call, cmd)
+    let lock = File::create(lock).with_context(|| format!("open {}", lock.display()))?;
+    lock.lock().context("lock acpi_call reply buffer")?;
+    fs::write(call, cmd)
         .with_context(|| format!("{} (root and the acpi_call module needed)", call.display()))?;
     // acpi_call resets the reply after every read(), so take it in one read;
     // read_to_string's small first probe read would truncate and lose it
     let mut buf = vec![0u8; ACPI_REPLY_MAX];
-    let n = File::open(&call)
+    let n = File::open(call)
         .and_then(|mut f| f.read(&mut buf))
         .with_context(|| call.display().to_string())?;
     let reply = String::from_utf8_lossy(&buf[..n]);
@@ -177,6 +182,15 @@ pub(super) fn set(mode: Mode) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inaccessible_lock_prevents_firmware_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let call = dir.path().join("call");
+        fs::write(&call, "unchanged").unwrap();
+        assert!(call_locked(GBCC, &call, dir.path()).is_err());
+        assert_eq!(fs::read_to_string(call).unwrap(), "unchanged");
+    }
 
     #[test]
     fn sbcc_commands_use_the_discovered_argument_type() {

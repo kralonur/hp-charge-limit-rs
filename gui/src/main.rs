@@ -180,6 +180,20 @@ impl Dashboard {
                 "Charge controls unavailable",
                 "The service must be running to change charge mode.",
             )
+        } else if self.snapshot.applied_bypass != Some(self.snapshot.bypass) {
+            let title = if self.snapshot.bypass {
+                "Full charge requested"
+            } else {
+                "Charge limiting requested"
+            };
+            let detail = if self.snapshot.applied_bypass.is_none() {
+                "The service has not confirmed the charge mode."
+            } else if self.snapshot.on_ac {
+                "Waiting for the service to apply the change. Check the logs if it persists."
+            } else {
+                "The service applies changes when plugged in."
+            };
+            (title, detail)
         } else if self.snapshot.bypass {
             (
                 "Charge limiting paused",
@@ -205,7 +219,7 @@ impl Dashboard {
             self.diagnostics_passed = result.is_ok();
         }
         let notice = match result {
-            // The updated mode and button already confirm a successful toggle.
+            // The flag confirms the request; the daemon reports acceptance separately.
             Ok(_) if let Action::Bypass(enabled) = action => (self.snapshot.bypass != enabled)
                 .then(|| (true, "Could not verify the requested charge mode.".into())),
             Ok(_) if matches!(action, Action::Setup(_) | Action::Start) => {
@@ -545,8 +559,8 @@ impl Render for Dashboard {
                                 .child(div().h_flex().items_start().gap_3().flex_1().min_w_0()
                                     .when(compact, |this| this.flex_none())
                                     .child(div().flex().items_center().justify_center().size_9().flex_shrink_0().rounded_lg().bg(cx.theme().muted)
-                                        .child(Icon::new(if !self.loaded { IconName::LoaderCircle } else if !active { IconName::CircleAlert } else if s.bypass { IconName::BatteryFull } else { IconName::ShieldCheck })
-                                            .size_5().text_color(if active && !s.bypass { cx.theme().success } else { primary })))
+                                        .child(Icon::new(if !self.loaded || s.applied_bypass != Some(s.bypass) { IconName::LoaderCircle } else if !active { IconName::CircleAlert } else if s.bypass { IconName::BatteryFull } else { IconName::ShieldCheck })
+                                            .size_5().text_color(if active && !s.bypass && s.applied_bypass == Some(false) { cx.theme().success } else { primary })))
                                     .child(div().v_flex().gap_1().flex_1().min_w_0()
                                         .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(state))
                                         .child(div().text_sm().text_color(muted).child(description))))
@@ -753,8 +767,12 @@ mod tests {
         let mut view = view();
         view.snapshot.service_state = super::ServiceStatus::Running;
         view.snapshot.status = "Not charging".into();
+        assert_eq!(view.charge_control_copy().0, "Charge limiting requested");
+        view.snapshot.applied_bypass = Some(false);
         assert_eq!(view.charge_control_copy().0, "Charge limiting on");
         view.snapshot.bypass = true;
+        assert_eq!(view.charge_control_copy().0, "Full charge requested");
+        view.snapshot.applied_bypass = Some(true);
         assert_eq!(
             view.charge_control_copy(),
             (
@@ -762,6 +780,8 @@ mod tests {
                 "Full charging is allowed until you resume limiting or reboot.",
             )
         );
+        view.snapshot.bypass = false;
+        assert_eq!(view.charge_control_copy().0, "Charge limiting requested");
         view.snapshot.service_state = super::ServiceStatus::Stopped;
         assert_eq!(view.charge_control_copy().0, "Charge controls unavailable");
         view.loaded = false;

@@ -60,7 +60,9 @@ On Windows the dashboard uses UAC through `ShellExecute` on the CLI; the GUI
 itself never runs elevated.
 
 - The charge controls show a countdown to the limiter’s next scheduled check.
-  Older service versions do not report a countdown.
+  The dashboard labels a change as requested until the service confirms it
+  applied the policy. Older service versions may not report confirmation or
+  a countdown. The tray shows the requested policy, not charge flow.
 - **Charging settings** edits the charge band and shutdown mode. **Advanced
   settings** also edits the polling interval, running mode, low-battery
   shutdown exception, stop mode, and Linux notification broadcasts. Saving
@@ -72,8 +74,9 @@ itself never runs elevated.
   changing its settings. On Linux, removal is limited to the standard unit
   created by app setup; packaged units belong to the distro's package manager.
 - **Diagnostics & manual control** runs read-only checks, reads the firmware
-  mode and service logs, sets Auto/Inhibit/Hold once when the limiter isn't
-  running, and samples actual energy change in a cancellable timed check.
+  mode and service logs, sets Auto/Inhibit/Hold once when neither the service
+  nor a foreground daemon is running, and samples actual energy change in a
+  cancellable timed check.
   Readback does not prove firmware compatibility or charge blocking. Linux
   can also show charge notifications while the dashboard is open; an existing
   packaged login notifier can run without the dashboard.

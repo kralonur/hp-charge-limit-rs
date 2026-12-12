@@ -2,7 +2,7 @@
 //! from the ACPI battery classes in `root\wmi` (the same _BIF/_BST data
 //! Linux shows in sysfs, in mWh and mV).
 
-use super::{BatterySnapshot, Energy, Reading, Voltage};
+use super::{BatterySnapshot, Energy, Voltage};
 use crate::wmi::{Namespace, Object};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
@@ -146,10 +146,10 @@ pub fn on_ac() -> bool {
 }
 
 pub fn battery_snapshot() -> BatterySnapshot {
-    let system = system_status();
+    let (capacity, on_ac) = brief_reading();
     let mut snapshot = BatterySnapshot {
-        capacity: system.as_ref().and_then(capacity_from),
-        on_ac: system.is_some_and(|status| status.ACLineStatus == AC_ONLINE),
+        capacity,
+        on_ac,
         ..Default::default()
     };
     let Ok(namespace) = Namespace::connect(NAMESPACE) else {
@@ -179,9 +179,10 @@ pub fn battery_snapshot() -> BatterySnapshot {
     snapshot
 }
 
-pub fn reading() -> Option<Reading> {
-    Some(Reading {
-        capacity: capacity()?,
-        on_ac: on_ac(),
-    })
+pub(crate) fn brief_reading() -> (Option<u8>, bool) {
+    let status = system_status();
+    (
+        status.as_ref().and_then(capacity_from),
+        status.is_some_and(|s| s.ACLineStatus == AC_ONLINE),
+    )
 }

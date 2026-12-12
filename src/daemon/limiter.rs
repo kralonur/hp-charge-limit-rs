@@ -12,7 +12,11 @@
 use crate::events::Event;
 use crate::firmware::{ChargeControl, Mode};
 use crate::power::Reading;
+use anyhow::{Result, ensure};
 use hp_charge_limit_protocol::StopAction;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Band {
@@ -97,6 +101,15 @@ impl Limiter {
     /// Events since the last call, oldest first.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Last accepted policy, not a claim about actual charge flow.
+    pub fn applied_bypass(&self) -> Option<bool> {
+        match self.state {
+            State::Charging | State::Limiting => Some(false),
+            State::Bypassed => Some(true),
+            State::Starting | State::Suspended { .. } => None,
+        }
     }
 
     /// Always sets a mode, replacing whatever was left (e.g. hold from the
@@ -193,22 +206,24 @@ impl Limiter {
     }
 
     /// Sets the mode `policy` picks for `exit`; returns that mode, or None
-    /// if the mode was kept (by policy, or because the write failed).
+    /// if the policy explicitly requested no write.
     fn leave(
         &mut self,
         exit: Exit,
         policy: &ExitPolicy,
         capacity: u8,
         fw: &mut impl ChargeControl,
-    ) -> Option<Mode> {
+    ) -> Result<Option<Mode>> {
         let label = exit.label();
-        match policy.mode(exit, capacity) {
-            Some(mode) => self.write(fw, mode, label, capacity).then_some(mode),
-            None => {
-                println!("{label}: cap={capacity}% -> mode kept");
-                None
-            }
-        }
+        let Some(mode) = policy.mode(exit, capacity) else {
+            println!("{label}: cap={capacity}% -> mode kept");
+            return Ok(None);
+        };
+        ensure!(
+            self.write(fw, mode, label, capacity),
+            "failed to set {mode} on {label}; the previous charge mode may still be active"
+        );
+        Ok(Some(mode))
     }
 
     /// Ends the limiter with the mode `policy` picks for `exit`; returns
@@ -219,7 +234,7 @@ impl Limiter {
         policy: &ExitPolicy,
         capacity: u8,
         fw: &mut impl ChargeControl,
-    ) -> Option<Mode> {
+    ) -> Result<Option<Mode>> {
         self.leave(exit, policy, capacity, fw)
     }
 
@@ -233,7 +248,7 @@ impl Limiter {
         policy: &ExitPolicy,
         capacity: u8,
         fw: &mut impl ChargeControl,
-    ) -> Option<Mode> {
+    ) -> Result<Option<Mode>> {
         let left = self.leave(Exit::Suspend, policy, capacity, fw);
         self.state = State::Suspended { ticked: false };
         left

@@ -71,6 +71,7 @@ pub fn run(cli: Cli) -> Result<()> {
         #[cfg(target_os = "linux")]
         Cmd::Notify => zbus::block_on(notify::run()),
         Cmd::Set { mode, require_idle } => {
+            let _lock = require_idle.then(daemon::lock_controller).transpose()?;
             if require_idle {
                 service::check_manual_mode()?;
             }

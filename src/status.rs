@@ -21,9 +21,10 @@ pub(crate) fn write_json(brief: bool) -> Result<()> {
     let (service, pid) = service::desktop_status();
     let installed = matches!(service, ServiceStatus::Running | ServiceStatus::Stopped);
     let battery = if brief {
+        let (capacity, on_ac) = power::brief_reading();
         BatteryStatus {
-            capacity: power::capacity(),
-            on_ac: power::on_ac(),
+            capacity,
+            on_ac,
             ..Default::default()
         }
     } else {
@@ -41,6 +42,11 @@ pub(crate) fn write_json(brief: bool) -> Result<()> {
             model: battery.model,
         }
     };
+    let schedule = if brief {
+        None
+    } else {
+        pid.and_then(crate::daemon::current_schedule)
+    };
     let snapshot = StatusSnapshot {
         api_version: API_VERSION,
         battery,
@@ -51,11 +57,8 @@ pub(crate) fn write_json(brief: bool) -> Result<()> {
             .then(|| service::startup_enabled().map_err(|error| format!("{error:#}"))),
         removable: !brief && installed && service::can_uninstall(),
         last_off: (!brief).then(offstate::last).flatten(),
-        next_check_unix_ms: if brief {
-            None
-        } else {
-            pid.and_then(crate::daemon::next_check_unix_ms)
-        },
+        applied_bypass: schedule.as_ref().and_then(|s| s.applied_bypass),
+        next_check_unix_ms: schedule.map(|s| s.deadline),
         #[cfg(target_os = "linux")]
         driver_hint: (!brief).then(driver_hint).flatten(),
         service,
@@ -88,28 +91,31 @@ fn driver_hint() -> Option<String> {
 }
 
 pub fn show(watch_secs: Option<u64>) -> Result<()> {
+    let battery = power::battery_snapshot();
     let unknown = || "?".to_string();
     println!(
         "AC:       {}",
-        if power::on_ac() { "online" } else { "offline" }
+        if battery.on_ac { "online" } else { "offline" }
     );
     println!(
         "battery:  {}%  {}  {}  {}",
-        power::capacity().map_or_else(unknown, |c| c.to_string()),
-        power::status().unwrap_or_else(unknown),
-        power::energy().map_or_else(unknown, |e| e.to_string()),
-        power::voltage().map_or_else(unknown, |v| v.to_string()),
+        battery.capacity.map_or_else(unknown, |c| c.to_string()),
+        battery.status.unwrap_or_else(unknown),
+        battery.energy.map_or_else(unknown, |e| e.to_string()),
+        battery.voltage.map_or_else(unknown, |v| v.to_string()),
     );
     println!(
         "pack:     {}  {}",
-        power::manufacturer().unwrap_or_else(unknown),
-        power::model().unwrap_or_else(unknown),
+        battery.manufacturer.unwrap_or_else(unknown),
+        battery.model.unwrap_or_else(unknown),
     );
     println!(
         "health:   {}  cycles: {}  power: {}",
-        power::health().map_or_else(unknown, |h| format!("{h:.1}%")),
-        power::cycles().map_or_else(unknown, |c| c.to_string()),
-        power::power_watts().map_or_else(unknown, |p| format!("{p:.2} W")),
+        battery.health.map_or_else(unknown, |h| format!("{h:.1}%")),
+        battery.cycles.map_or_else(unknown, |c| c.to_string()),
+        battery
+            .power_watts
+            .map_or_else(unknown, |p| format!("{p:.2} W")),
     );
     println!(
         "bypass:   {}",

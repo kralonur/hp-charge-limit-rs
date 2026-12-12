@@ -49,7 +49,7 @@ pub enum Cmd {
     /// Set a firmware charge mode once
     Set {
         mode: Mode,
-        /// Refuse to change the mode while the service is running
+        /// Refuse to change the mode while the service or a foreground daemon is running
         #[arg(long)]
         require_idle: bool,
     },

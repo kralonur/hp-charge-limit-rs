@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 pub fn run(o: &DaemonOpts) -> Result<()> {
+    let _lock = super::lock_controller()?;
     let controls = termination()?;
     super::run_loop(o, controls)
 }

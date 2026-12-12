@@ -21,11 +21,13 @@ use crate::cli::DaemonOpts;
 use crate::events::Emitter;
 use crate::events::Event;
 use crate::firmware::Wmi;
-use crate::{bypass, offstate, power};
-use anyhow::Result;
+use crate::{bypass, offstate, paths, power};
+use anyhow::{Context, Result};
 use hp_charge_limit_protocol::StopAction;
 use limiter::{Band, Exit, ExitPolicy, Limiter};
-pub(crate) use schedule::next_check_unix_ms;
+pub(crate) use schedule::current_schedule;
+use std::fs::File;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -98,6 +100,25 @@ fn action(left: Option<crate::firmware::Mode>) -> String {
     left.map_or(StopAction::Keep.to_string(), |mode| mode.to_string())
 }
 
+/// Held by a daemon or a guarded manual write, never by status readers.
+pub(crate) fn lock_controller() -> Result<File> {
+    #[cfg(windows)]
+    paths::secure_data_dir()?;
+    daemon_lock(&paths::at(paths::DAEMON_LOCK))
+}
+
+fn daemon_lock(path: &Path) -> Result<File> {
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .with_context(|| format!("open {}", path.display()))?;
+    lock.try_lock()
+        .context("Charge control is busy. Stop the service or foreground daemon and try again.")?;
+    Ok(lock)
+}
+
 pub fn run(o: &DaemonOpts) -> Result<()> {
     o.validate()?;
     platform::run(o)
@@ -136,13 +157,15 @@ fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
     // Wait one interval for a control message; a timeout is the next tick.
     let exit = loop {
         let waiting_since = Instant::now();
-        schedule::publish(interval);
+        schedule::publish(interval, limiter.applied_bypass());
         match controls.recv_timeout(interval.saturating_sub(waiting_since.elapsed())) {
             Err(RecvTimeoutError::Timeout) => tick(&mut limiter, &mut publisher, &mut wmi),
             Ok(Control::Suspend(done)) => {
                 let capacity = capacity();
                 let left = limiter.suspend(&exit_policy(o), capacity, &mut wmi);
-                offstate::save(capacity, &action(left));
+                if let Ok(mode) = left {
+                    offstate::save(capacity, &action(mode));
+                }
                 let _ = done.send(());
             }
             Ok(Control::Resume) => {
@@ -159,9 +182,24 @@ fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
 
     schedule::clear();
     let capacity = capacity();
-    let left = limiter.finish(exit, &exit_policy(o), capacity, &mut wmi);
+    let left = limiter.finish(exit, &exit_policy(o), capacity, &mut wmi)?;
     if exit == Exit::Shutdown {
         offstate::save(capacity, &action(left));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_daemon_until_the_owner_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.lock");
+        let owner = daemon_lock(&path).unwrap();
+        assert!(daemon_lock(&path).is_err());
+        drop(owner);
+        daemon_lock(&path).unwrap();
+    }
 }

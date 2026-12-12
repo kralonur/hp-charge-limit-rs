@@ -64,18 +64,22 @@ On Windows, from an administrator terminal:
 ```
 
 The daemon must be running. Changes take effect on its next AC-powered poll;
-`status` shows whether bypass is requested, not confirmation that firmware
-accepted it.
+`status` shows the request. In full `status --json`, `bypass` is the request
+and `applied_bypass` is the last policy the running service successfully
+applied (`null` when unknown). This does not measure actual charge flow.
 While enabled, the daemon requests auto instead of enforcing thresholds,
 including when it exits at shutdown or service stop. Turning bypass off
 reapplies the startup policy on the next AC-powered poll: auto at or below
 the start threshold, otherwise the configured run mode.
 
-The flag lives at `/run/hp-charge-limit-rs.bypass`, so a service restart keeps
-it but reboot clears it. Bypass allows a full charge while powered off too;
-after boot, normal limiting resumes. While on AC, failed bypass/resume writes
+The flag lives at `/run/hp-charge-limit-rs.bypass` on Linux and in a volatile
+registry key on Windows. A service restart keeps it but a reboot clears it.
+Bypass allows a full charge while powered off too; after boot, normal limiting
+resumes. While on AC, failed bypass/resume writes
 are retried on subsequent polls. Shutdown and service-stop writes are attempted
-once; failures are logged.
+once. A failed final write is logged and makes a foreground daemon or
+`service stop` return an error. An explicit `keep` skips the write unless
+bypass overrides it.
 
 ## Daemon options
 
@@ -102,6 +106,12 @@ mode. The config file is read by the systemd service, not by direct CLI runs.
 At start it requests auto at or below `start`, otherwise the run mode,
 replacing a hold left from shutdown. While running, it stops charging at
 `stop` and resumes at `start`; ticks on battery leave the mode alone.
-Shutdown is told apart from a service stop by `systemctl is-system-running` = `stopping`.
+Only one daemon can run at a time, including foreground runs. The dashboard
+uses `set --require-idle` to avoid racing the daemon. Plain `set` still allows
+a one-time override that the next poll can undo.
+
+On Linux, the daemon uses the shutdown policy if `systemctl is-system-running` reports
+`stopping` or cannot determine the system state. A valid `degraded` state
+still uses the normal service-stop policy.
 At shutdown it saves energy_now; at the next start it logs
 `off N min in hold: 51% -> 51%, energy +0 mWh` (journal, and in `status`).

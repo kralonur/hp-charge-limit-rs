@@ -115,12 +115,20 @@ is cached for the lifetime of the process, not across restarts or BIOS updates;
 failed discovery can be retried. Restart the daemon if ACPI tables change after
 discovery. Other firmware or ACPICA versions may fail disassembly/compilation;
 such failures block charge-control calls rather than guessing an interface.
+
+Both platforms hold a daemon lock for the lifetime of the loop. On Linux, a
+separate lock protects each write/read pair on the shared `acpi_call` reply
+buffer. If locking fails, the command is not sent. The shipped systemd unit
+allows 135 seconds to stop, covering an in-flight discovery and one more
+attempt for the exit mode.
+
 Power supplies are discovered under `/sys/class/power_supply` by type,
 ignoring peripherals marked `scope=Device`. One present battery is
 selected: `BAT1` if available, otherwise the first battery in alphabetical
 name order. Multiple batteries are not aggregated. Any online system-level
-mains, USB, or wireless supply counts as external power. Discovery is refreshed
-on each read to handle hotplug. Discovery does not establish firmware compatibility.
+mains, USB, or wireless supply counts as external power. Discovery runs once per
+snapshot or polling tick so the next sample picks up hotplug changes.
+Discovery does not establish firmware compatibility.
 
 ## Why this repo?
 
@@ -139,8 +147,11 @@ confirmed models; other reports are still under investigation.
 
 ## Verification and limitations
 
-There is currently no automated test suite. `cargo check --locked` checks
-compilation; it does not verify firmware behavior. The Windows build is
+Run `cargo test --locked` for the core suite, including limiter transitions
+with mock firmware. On Linux, install ACPICA's `iasl` and run
+`cargo test --locked --lib discovers_compiled_fixtures_offline -- --ignored`
+to check offline signature discovery. CI also tests the desktop and GUI
+crates. None of these tests verify real firmware behavior. The Windows build is
 checked with `cargo check --target x86_64-pc-windows-gnu` and `clippy`, and
 smoke-tested on a CI runner without HP firmware; on laptops it has only the
 user reports in [Tested models](../README.md#tested-models).

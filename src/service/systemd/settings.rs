@@ -7,6 +7,11 @@ const START: &str = "HP_CHARGE_LIMIT_RS_START";
 const STOP: &str = "HP_CHARGE_LIMIT_RS_STOP";
 const OFF_MODE: &str = "HP_CHARGE_LIMIT_RS_OFF_MODE";
 
+// Existing setups may still have the shorter stop timeout shipped in 0.6.1.
+fn shipped_unit(text: &str) -> bool {
+    text == SERVICE_UNIT || text == SERVICE_UNIT.replace("TimeoutStopSec=135", "TimeoutStopSec=15")
+}
+
 /// Only manage the shipped unit. Other units or drop-ins may override the
 /// environment file or pass CLI options that take precedence over it.
 pub(super) fn check_unit() -> Result<String> {
@@ -17,7 +22,8 @@ pub(super) fn check_unit() -> Result<String> {
         property("LoadState=") == Some("loaded")
             && property("DropInPaths=") == Some("")
             && property("NeedDaemonReload=") == Some("no")
-            && fragment.is_some_and(|path| fs::read_to_string(path).is_ok_and(|text| text == SERVICE_UNIT)),
+            && fragment
+                .is_some_and(|path| fs::read_to_string(path).is_ok_and(|text| shipped_unit(&text))),
         "Dashboard editing requires the shipped systemd unit, loaded and without drop-ins."
     );
     Ok(fragment.unwrap().to_owned())
@@ -226,6 +232,15 @@ pub fn configure(settings: ChargeSettings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_previous_timeout_but_not_custom_units() {
+        assert!(shipped_unit(SERVICE_UNIT));
+        let old = SERVICE_UNIT.replace("TimeoutStopSec=135", "TimeoutStopSec=15");
+        assert_ne!(old, SERVICE_UNIT);
+        assert!(shipped_unit(&old));
+        assert!(!shipped_unit(&old.replace("daemon", "daemon --stop 80")));
+    }
 
     #[test]
     fn updates_only_selected_settings_and_preserves_permissions() {

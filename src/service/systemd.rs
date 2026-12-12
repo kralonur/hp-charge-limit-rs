@@ -17,9 +17,6 @@ mod settings;
 pub use settings::{charge_settings, configure};
 
 pub const SERVICE: &str = "hp-charge-limit-rs.service";
-/// `is-system-running` state during shutdown and reboot. A plain
-/// `systemctl stop` of one service leaves it "running"/"degraded".
-const STOPPING: &str = "stopping";
 
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
 const INSTALLED_BINARY: &str = "/usr/bin/hp-charge-limit-rs";
@@ -70,7 +67,15 @@ fn run_systemctl(args: &[&str]) -> Result<String> {
 /// True during shutdown/reboot; also when systemd can't be asked, since a
 /// hold is the safer mistake.
 pub fn system_stopping() -> bool {
-    systemctl(&["is-system-running"]).is_none_or(|state| state == STOPPING)
+    stopping_or_unknown(systemctl(&["is-system-running"]).as_deref())
+}
+
+fn stopping_or_unknown(state: Option<&str>) -> bool {
+    // Even a valid state such as "degraded" gives a nonzero exit status.
+    !matches!(
+        state,
+        Some("initializing" | "starting" | "running" | "degraded" | "maintenance")
+    )
 }
 
 pub fn service_state() -> String {
@@ -164,7 +169,14 @@ pub fn start() -> Result<()> {
 pub fn stop() -> Result<()> {
     require_root()?;
     let _lock = setup_lock()?;
-    run_systemctl(&["stop", SERVICE]).map(drop)
+    run_systemctl(&["stop", SERVICE])?;
+    // A completed stop job doesn't imply that the daemon exited successfully.
+    let result = run_systemctl(&["show", "--property=Result", "--value", SERVICE])?;
+    ensure!(
+        result == "success",
+        "Service result: {result}. The charge mode may not have been restored. Check the service log."
+    );
+    Ok(())
 }
 
 pub fn startup_enabled() -> Result<bool> {
@@ -536,6 +548,28 @@ fn setup_service(files: &mut SetupFiles, settings: Option<ChargeSettings>) -> Re
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn unavailable_system_state_uses_shutdown_policy() {
+        for state in [
+            None,
+            Some(""),
+            Some("unknown"),
+            Some("offline"),
+            Some("stopping"),
+        ] {
+            assert!(stopping_or_unknown(state));
+        }
+        for state in [
+            "initializing",
+            "starting",
+            "running",
+            "degraded",
+            "maintenance",
+        ] {
+            assert!(!stopping_or_unknown(Some(state)));
+        }
+    }
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 

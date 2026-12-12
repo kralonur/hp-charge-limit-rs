@@ -118,8 +118,8 @@ impl Controller {
             core.busy = false;
             core.notice = Some(match result {
                 Ok(message) if !message.trim().is_empty() => message,
-                Ok(_) if enabled => "Charging to full".into(),
-                Ok(_) => "Charge limiting resumed".into(),
+                Ok(_) if enabled => "Full charge requested".into(),
+                Ok(_) => "Charge limiting requested".into(),
                 Err(error) => error,
             });
             core.tray = tray;
@@ -253,9 +253,9 @@ impl Snapshot {
                     .capacity
                     .map_or_else(|| "battery level unknown".to_string(), |c| format!("{c}%"));
                 let mode = if self.tray.bypass {
-                    "charging to full"
+                    "full charge requested"
                 } else {
-                    "charge limited"
+                    "charge limiting requested"
                 };
                 format!("Service running · {charge} · {mode}")
             }
@@ -674,7 +674,7 @@ mod tests {
         };
         let text = running.status_text();
         assert!(text.contains("55%"));
-        assert!(text.contains("charging to full"));
+        assert!(text.contains("full charge requested"));
     }
 
     #[test]

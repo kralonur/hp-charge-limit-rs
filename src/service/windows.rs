@@ -303,7 +303,15 @@ pub fn stop() -> Result<()> {
     let service = manager
         .open_service(SERVICE, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP)
         .context("open service (run as administrator)")?;
-    stop_and_wait(&service)
+    let pid = service.query_status().context("query service")?.process_id;
+    stop_and_wait(&service)?;
+    if let Some(pid) = pid
+        && paths::read_trimmed(&paths::at(paths::STOP_FAILURE)).and_then(|s| s.parse().ok())
+            == Some(pid)
+    {
+        bail!("Service stopped but could not apply its stop mode. Check the service log.");
+    }
+    Ok(())
 }
 
 pub fn startup_enabled() -> Result<bool> {

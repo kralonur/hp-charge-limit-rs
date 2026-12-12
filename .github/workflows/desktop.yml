@@ -73,11 +73,11 @@ jobs:
       # Wayland and Vulkan are loaded at runtime, so their -dev packages are
       # not needed for this build. The GUI is built as a GNU dynamic binary,
       # never musl.
-      - name: Install GPUI build dependencies
+      - name: Install GPUI build dependencies and ACPICA
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            build-essential pkg-config desktop-file-utils \
+            build-essential pkg-config desktop-file-utils acpica-tools \
             libxcb1-dev libxcb-xkb-dev \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libfontconfig1-dev libfreetype-dev
@@ -99,6 +99,7 @@ jobs:
       - name: Test all workspaces
         run: |
           cargo test --locked
+          cargo test --locked --lib discovers_compiled_fixtures_offline -- --ignored
           cargo test --locked --manifest-path desktop/Cargo.toml --features tray
           cargo test --locked --manifest-path gui/Cargo.toml
 
@@ -251,6 +252,8 @@ jobs:
           }
           "$exe" service install --start 40 --stop 50 --interval 17 --off-min 10 --stop-mode keep
           wait_running
+          if "$exe" set auto --require-idle > "$tmp/manual.log" 2>&1; then exit 1; fi
+          grep -F 'Charge control is busy' "$tmp/manual.log"
           "$exe" service configure --start 75 --stop 80 --off-mode inhibit --run-mode hold
           wait_running
           "$exe" status --json | python -c 'import json,sys; s=json.load(sys.stdin); assert s["api_version"] == 1 and s["service"] == "running" and s["settings"]["Ok"]["off_mode"] == "inhibit"'
@@ -274,8 +277,13 @@ jobs:
           "$exe" service enable
           sc.exe qc hp-charge-limit-rs | grep AUTO_START
           sc.exe query hp-charge-limit-rs | grep STOPPED
+          # No HP firmware here: unlike keep, auto must report a failed reset.
+          "$exe" service configure --start 75 --stop 80 --off-mode inhibit --stop-mode auto
           "$exe" service start
           wait_running
+          if "$exe" service stop > "$tmp/stop.log" 2>&1; then exit 1; fi
+          grep -F 'could not apply its stop mode' "$tmp/stop.log"
+          sc.exe query hp-charge-limit-rs | grep STOPPED
           "$exe" service uninstall
           if sc.exe query hp-charge-limit-rs; then exit 1; fi
 
