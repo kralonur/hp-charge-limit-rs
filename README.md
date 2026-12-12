@@ -209,7 +209,7 @@ prove charge blocking.
 | OMEN 16-ap0xxx | 8D26 | F.11 | Windows 11 | works: +0 mWh in 5 min while running ([#23](https://github.com/kralonur/hp-charge-limit-rs/issues/23)) | slow charge: +243 mWh in 5 min off (about 2.9 W); `--off-mode inhibit` blocks charging: +0 mWh in 8 min off |
 | OMEN 16-xd0xxx | 8BCD | F.32 | Windows 11 | works | slow charge; use `--off-mode inhibit` (blocks charging) ([#8](https://github.com/kralonur/hp-charge-limit-rs/issues/8)) |
 | Pavilion Gaming 15-dk1xxx (15-dk1022la) | 8742 | F.50 | Windows | works: +0 mWh in 60 s while running ([#22](https://github.com/kralonur/hp-charge-limit-rs/issues/22)) | off test not reported; hold adds +260 mWh in 5 min while running (about 3.12 W) |
-| Pavilion Gaming 15-dk1xxx (15-dk1070tx) | 8741 | T.01 | Windows 10 | works: -120 mWh in 5 min while running ([#24](https://github.com/kralonur/hp-charge-limit-rs/issues/24)) | not tested |
+| Pavilion Gaming 15-dk1xxx (15-dk1070tx) | 8741 | T.01 | Windows 10 | works: -120 mWh in 5 min while running ([#24](https://github.com/kralonur/hp-charge-limit-rs/issues/24)) | off test not reported; hold adds +270 mWh in 5 min while running (about 3.24 W) |
 | HP Laptop 15s-du4xxx | 89A1 | F.69 | Windows 11 | works | +230 mWh in 4 min off; longer test pending; hold adds +500 mWh in 10 min while running ([#3](https://github.com/kralonur/hp-charge-limit-rs/issues/3)) |
 | HP Laptop 15s-du4xxx | 89A1 | F.69 | Linux | works | off test not reported; hold adds +230 mWh in 5 min while running (about 2.76 W) |
 
