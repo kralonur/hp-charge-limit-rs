@@ -60,7 +60,7 @@ pub fn perform(cli: &Path, action: Action) -> Result<String, String> {
         ));
     }
     Ok(match action {
-        Action::Diagnose => "Read-only diagnostics passed. This does not prove firmware compatibility or charge blocking. Review the tested-model and manual verification instructions before installing.".into(),
+        Action::Diagnose => "Read-only diagnostics passed. This does not prove firmware compatibility or charge blocking. Review the tested-model and manual verification instructions before installing. To copy the full report, press Ctrl+C while the report dialog is open.".into(),
         Action::Setup(_) => "Service installed and enabled at boot.".into(),
         Action::Configure(_) => "Charging settings saved.".into(),
         Action::Start => "Service start requested. Existing configuration and startup type were preserved.".into(),

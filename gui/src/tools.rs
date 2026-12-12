@@ -215,8 +215,9 @@ impl Dashboard {
             })))
             .when_some(diagnostic, |this, (_, error, message)| this
                 .child(Self::feedback(*error, message.clone(), cx))
-                .child(Button::new("copy-diagnostics").ghost().label("Copy report")
-                    .on_click({ let message = message.clone(); move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone())) })))
+                // On Windows the elevated CLI shows the report in its own dialog; only a placeholder reaches us.
+                .when(cfg!(not(windows)), |this| this.child(Button::new("copy-diagnostics").ghost().label("Copy report")
+                    .on_click({ let message = message.clone(); move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone())) }))))
             .child(self.charging_check(window, cx));
         #[cfg(target_os = "linux")]
         let card = card
