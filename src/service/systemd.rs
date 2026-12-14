@@ -226,9 +226,21 @@ pub fn recent_logs() -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+// This runs as root. Never search the caller's PATH for modprobe.
+fn modprobe_path(root: &Path) -> Result<PathBuf> {
+    ["usr/sbin/modprobe", "sbin/modprobe", "usr/bin/modprobe"]
+        .into_iter()
+        .map(|name| root.join(name))
+        .find(|path| {
+            path.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+        .context("Could not find modprobe in the system directories. Install kmod and try again.")
+}
+
 pub fn load_driver() -> Result<()> {
     require_root()?;
-    let output = Command::new("/usr/bin/modprobe")
+    let output = Command::new(modprobe_path(Path::new("/"))?)
         .arg("acpi_call")
         .output()
         .context("Load acpi_call")?;
@@ -790,6 +802,23 @@ mod tests {
             })
             .unwrap();
         assert_eq!(calls, ["stop", "disable", "daemon-reload"]);
+    }
+
+    #[test]
+    fn modprobe_lookup_only_uses_system_directories() {
+        let temp = TempDir::new("modprobe");
+        let root = temp.path();
+        for dir in ["usr/sbin", "sbin", "usr/bin", "home/bin"] {
+            let file = write_file(&root.join(dir).join("modprobe"), b"");
+            assert!(modprobe_path(root).is_err(), "not executable yet");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            if dir == "home/bin" {
+                assert!(modprobe_path(root).is_err());
+            } else {
+                assert_eq!(modprobe_path(root).unwrap(), file);
+            }
+            fs::remove_file(file).unwrap();
+        }
     }
 
     #[test]
