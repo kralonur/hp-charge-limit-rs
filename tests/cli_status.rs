@@ -103,6 +103,16 @@ fn status_json_reads_battery_and_bypass_without_firmware_access() {
     assert_eq!(full.last_off.as_deref(), Some("off 12 min in hold"));
     assert!(full.driver_hint.is_none());
 
+    fixture(
+        "var/lib/hp-charge-limit-rs/off-state",
+        "123 25000000 72 hold",
+    );
+    let pending: StatusSnapshot = serde_json::from_slice(&status(&[])).unwrap();
+    assert!(
+        pending.last_off.is_none(),
+        "showed an older report while pending"
+    );
+
     let brief: StatusSnapshot = serde_json::from_slice(&status(&["--brief"])).unwrap();
     assert_eq!(brief.battery.capacity, full.battery.capacity);
     assert!(brief.battery.on_ac && brief.bypass);

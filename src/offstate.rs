@@ -52,7 +52,7 @@ fn last_path() -> PathBuf {
 }
 
 pub fn save(capacity: u8, action: &str) {
-    let Some(energy) = power::energy() else {
+    let Some(energy) = power::energy().filter(|e| e.uwh() >= 0) else {
         return;
     };
     let record = Record {
@@ -73,10 +73,12 @@ pub fn save(capacity: u8, action: &str) {
 /// `off 12 min in hold: 51% -> 51%, energy +0 mWh`.
 pub fn report() -> Option<String> {
     let path = paths::at(OFF_STATE);
-    let record = Record::parse(&fs::read_to_string(&path).ok()?);
-    let _ = fs::remove_file(&path);
-    let record = record?;
-    let energy = power::energy()?;
+    let Some(record) = Record::parse(&fs::read_to_string(&path).ok()?) else {
+        let _ = fs::remove_file(&path);
+        return None;
+    };
+    // Battery readings may not be ready yet at boot or on resume.
+    let energy = power::energy().filter(|e| e.uwh() >= 0)?;
     let mins = record.at.elapsed().unwrap_or_default().as_secs() / SECS_PER_MIN;
     let line = format!(
         "off {mins} min in {}: {}% -> {}%, energy {:+} mWh",
@@ -85,12 +87,23 @@ pub fn report() -> Option<String> {
         power::capacity().map_or("?".into(), |c| c.to_string()),
         (energy - record.energy).mwh()
     );
-    let _ = fs::write(last_path(), format!("{line}\n"));
+    if let Err(e) = fs::write(last_path(), format!("{line}\n")) {
+        eprintln!("off-state report not saved: {e}");
+        return None;
+    }
+    let _ = fs::remove_file(path);
     Some(line)
 }
 
-/// The last `report` line, if any.
+pub(crate) fn pending() -> bool {
+    paths::at(OFF_STATE).exists()
+}
+
+/// Never present an older report as the result of a pending measurement.
 pub fn last() -> Option<String> {
+    if pending() {
+        return None;
+    }
     paths::read_trimmed(&last_path())
 }
 

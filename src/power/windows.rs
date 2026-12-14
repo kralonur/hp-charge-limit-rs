@@ -23,11 +23,11 @@ fn system_status() -> Option<SYSTEM_POWER_STATUS> {
     Some(status)
 }
 
-/// The first instance of a `root\wmi` battery class.
+/// Bound the row wait so off-state retries don't wait indefinitely for battery data.
 fn battery_class(class: &str) -> Option<Object> {
     Namespace::connect(NAMESPACE)
         .ok()?
-        .first(class)
+        .first_with_timeout(class, SNAPSHOT_ROW_TIMEOUT_MS)
         .ok()
         .flatten()
 }

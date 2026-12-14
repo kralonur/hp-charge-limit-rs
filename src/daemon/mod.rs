@@ -124,6 +124,15 @@ pub fn run(o: &DaemonOpts) -> Result<()> {
     platform::run(o)
 }
 
+/// Returns whether the saved measurement still needs a current reading.
+fn report_off_state() -> bool {
+    if let Some(line) = offstate::report() {
+        println!("{line}");
+        return false;
+    }
+    offstate::pending()
+}
+
 /// The limiter loop until `Control::Exit` (or the sender is gone).
 fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
     #[cfg(target_os = "linux")]
@@ -134,9 +143,7 @@ fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
         "hp-charge-limit-rs: stop={}% start={}% poll={}s run={} off={} (min {}%) stop-mode={}{notify}",
         o.stop, o.start, o.interval, o.run_mode, o.off_mode, o.off_min, o.stop_mode
     );
-    if let Some(line) = offstate::report() {
-        println!("{line}");
-    }
+    let mut retry_report = report_off_state();
 
     let band = Band {
         stop: o.stop,
@@ -154,11 +161,28 @@ fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
             publisher.publish(limiter);
         }
     };
-    // Wait one interval for a control message; a timeout is the next tick.
-    let exit = loop {
+    // Retry during the first wait after startup or resume. Don't delay the
+    // initial mode write, reset the poll deadline or miss a control message.
+    let wait = |mut retry: bool, applied_bypass| {
         let waiting_since = Instant::now();
-        schedule::publish(interval, limiter.applied_bypass());
-        match controls.recv_timeout(interval.saturating_sub(waiting_since.elapsed())) {
+        schedule::publish(interval, applied_bypass);
+        let remaining = || interval.saturating_sub(waiting_since.elapsed());
+        let delay = Duration::from_secs(1);
+        for _ in 0..2 {
+            if !retry || remaining() <= delay {
+                break;
+            }
+            match controls.recv_timeout(delay) {
+                Err(RecvTimeoutError::Timeout) => retry = report_off_state(),
+                control => return control,
+            }
+        }
+        controls.recv_timeout(remaining())
+    };
+    let exit = loop {
+        let control = wait(retry_report, limiter.applied_bypass());
+        retry_report = false;
+        match control {
             Err(RecvTimeoutError::Timeout) => tick(&mut limiter, &mut publisher, &mut wmi),
             Ok(Control::Suspend(done)) => {
                 let capacity = capacity();
@@ -169,9 +193,7 @@ fn run_loop(o: &DaemonOpts, controls: Receiver<Control>) -> Result<()> {
                 let _ = done.send(());
             }
             Ok(Control::Resume) => {
-                if let Some(line) = offstate::report() {
-                    println!("{line}");
-                }
+                retry_report = report_off_state();
                 limiter.resume();
                 tick(&mut limiter, &mut publisher, &mut wmi);
             }
