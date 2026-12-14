@@ -41,18 +41,18 @@ fn describe(event: Event) -> Toast {
     match event {
         Event::LimitReached { capacity } => normal(
             "Charge limit reached",
-            &format!("Battery at {capacity}%. Charging is paused."),
+            &format!("Battery at {capacity}%. The service requested charge limiting."),
         ),
-        Event::ChargingResumed { capacity } => {
-            normal("Charging resumed", &format!("Battery fell to {capacity}%."))
+        Event::ChargingResumed { capacity } => normal(
+            "Resume threshold reached",
+            &format!("Battery at {capacity}%. The service requested Auto mode."),
+        ),
+        Event::BypassChanged { enabled: true } => {
+            normal("Bypass enabled", "The battery may charge fully.")
         }
-        Event::BypassChanged { enabled: true } => normal(
-            "Charge limit paused",
-            "Bypass is on: the battery may charge fully.",
-        ),
         Event::BypassChanged { enabled: false } => normal(
-            "Charge limit resumed",
-            "Bypass is off: the charge band applies again.",
+            "Bypass disabled",
+            "The configured charging policy applies again.",
         ),
         Event::WriteFailed { mode, error } => Toast {
             summary: "Charge control failed",
@@ -142,4 +142,20 @@ pub async fn run() -> Result<()> {
         }
     }
     bail!("system bus connection closed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threshold_notifications_describe_requests_not_charge_flow() {
+        let limit = describe(Event::LimitReached { capacity: 80 });
+        assert!(limit.body.contains("80%"));
+        assert!(limit.body.contains("requested"));
+        let resume = describe(Event::ChargingResumed { capacity: 75 });
+        assert!(resume.body.contains("75%"));
+        assert!(resume.body.contains("Auto"));
+        assert_ne!(resume.summary, "Charging resumed");
+    }
 }

@@ -59,6 +59,32 @@ fn hysteresis_and_reassertion_at_inclusive_thresholds() {
 }
 
 #[test]
+fn auto_run_mode_does_not_announce_limit_or_release() {
+    let mut fw = Firmware::default();
+    let band = Band {
+        run_mode: Mode::Auto,
+        ..BAND
+    };
+    let mut limiter = Limiter::start(band, 40, false, &mut fw);
+    limiter.tick(ac(50), false, &mut fw);
+    limiter.tick(ac(40), false, &mut fw);
+    assert_eq!(fw.writes, [Mode::Auto; 3]);
+    assert!(limiter.take_events().is_empty());
+
+    limiter.tick(ac(50), true, &mut fw);
+    assert_eq!(
+        limiter.take_events(),
+        [Event::BypassChanged { enabled: true }]
+    );
+    fw.fail = true;
+    limiter.tick(ac(50), false, &mut fw);
+    assert!(matches!(
+        limiter.take_events().as_slice(),
+        [Event::WriteFailed { .. }]
+    ));
+}
+
+#[test]
 fn failed_start_retries_inside_band_and_notifies_once_per_failure_run() {
     let mut fw = Firmware {
         fail: true,

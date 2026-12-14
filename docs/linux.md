@@ -157,10 +157,14 @@ Plasma, GNOME and other desktops with a notification server display them.
 
 | signal | when | notification |
 |---|---|---|
-| `LimitReached(y capacity)` | charging blocked at the stop threshold | Charge limit reached |
-| `ChargingResumed(y capacity)` | charging allowed again at the start threshold | Charging resumed |
-| `BypassChanged(b enabled)` | bypass took effect or ended | Charge limit paused / resumed |
+| `LimitReached(y capacity)` | Inhibit or Hold requested at the stop threshold | Charge limit reached |
+| `ChargingResumed(y capacity)` | Auto requested at the start threshold | Resume threshold reached |
+| `BypassChanged(b enabled)` | bypass took effect or ended | Bypass enabled / disabled |
 | `WriteFailed(s mode, s error)` | a firmware write failed (once per run of failures) | Charge control failed (critical) |
+
+Threshold notifications report successful mode requests, not measured charge
+flow. With `--run-mode auto`, both thresholds request Auto, so neither
+threshold sends a notification. Bypass changes and write failures still do.
 
 Like other desktop helpers for system services (KDE Discover's update
 notifier, nm-applet, earlyoom's systembus-notify), the notifier is an XDG

@@ -186,14 +186,18 @@ impl Limiter {
             State::Charging if capacity >= stop => {
                 if self.write(fw, run_mode, "limit", capacity) {
                     self.state = State::Limiting;
-                    self.events.push(Event::LimitReached { capacity });
+                    if run_mode != Mode::Auto {
+                        self.events.push(Event::LimitReached { capacity });
+                    }
                 }
             }
             State::Charging if capacity <= start => self.reassert(fw, Mode::Auto),
             State::Limiting if capacity <= start => {
                 if self.write(fw, Mode::Auto, "release", capacity) {
                     self.state = State::Charging;
-                    self.events.push(Event::ChargingResumed { capacity });
+                    if run_mode != Mode::Auto {
+                        self.events.push(Event::ChargingResumed { capacity });
+                    }
                 }
             }
             State::Limiting if capacity >= stop => self.reassert(fw, run_mode),

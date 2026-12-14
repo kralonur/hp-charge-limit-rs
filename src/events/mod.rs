@@ -11,9 +11,9 @@ use crate::firmware::Mode;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Charging was blocked at the stop threshold
+    /// Inhibit or Hold was requested at the stop threshold
     LimitReached { capacity: u8 },
-    /// Charging was allowed again at the start threshold
+    /// Auto was requested at the start threshold after Inhibit or Hold
     ChargingResumed { capacity: u8 },
     /// Bypass took effect (true) or ended (false)
     BypassChanged { enabled: bool },
