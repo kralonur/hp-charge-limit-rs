@@ -112,8 +112,8 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $protectedExe)) 'Installer created a protected service binary.'
     Assert-True ($null -eq (Get-TrayStartup)) 'Installer enabled tray startup.'
 
-    # Deliberately create a service using custom options. No HP firmware needed.
-    & $cli service install --stop 80 --start 75 --off-mode keep
+    # Cleanup uninstalls this running service on a runner without HP firmware.
+    & $cli service install --stop 80 --start 75 --off-mode keep --stop-mode keep
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the test service.' }
     $serviceCreated = $true
     (Get-Service -Name 'hp-charge-limit-rs').WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(20))
