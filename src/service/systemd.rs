@@ -169,9 +169,13 @@ pub fn start() -> Result<()> {
 pub fn stop() -> Result<()> {
     require_root()?;
     let _lock = setup_lock()?;
-    run_systemctl(&["stop", SERVICE])?;
+    stop_checked(run_systemctl)
+}
+
+fn stop_checked(mut systemctl: impl FnMut(&[&str]) -> Result<String>) -> Result<()> {
+    systemctl(&["stop", SERVICE])?;
     // A completed stop job doesn't imply that the daemon exited successfully.
-    let result = run_systemctl(&["show", "--property=Result", "--value", SERVICE])?;
+    let result = systemctl(&["show", "--property=Result", "--value", SERVICE])?;
     ensure!(
         result == "success",
         "Service result: {result}. The charge mode may not have been restored. Check the service log."
@@ -249,10 +253,16 @@ pub fn uninstall() -> Result<()> {
         can_uninstall(),
         "Only the standard service installed in /etc by the app can be removed here. For a packaged unit, use your package manager."
     );
-    run_systemctl(&["disable", "--now", SERVICE])?;
-    fs::remove_file(UNIT_PATH).context("remove service unit")?;
-    run_systemctl(&["daemon-reload"])?;
+    uninstall_unit(Path::new(UNIT_PATH), run_systemctl)?;
     println!("Service removed. The configuration, logs and CLI were kept.");
+    Ok(())
+}
+
+fn uninstall_unit(unit: &Path, mut systemctl: impl FnMut(&[&str]) -> Result<String>) -> Result<()> {
+    stop_checked(&mut systemctl)?;
+    systemctl(&["disable", SERVICE])?;
+    fs::remove_file(unit).context("remove service unit")?;
+    systemctl(&["daemon-reload"])?;
     Ok(())
 }
 
@@ -706,6 +716,33 @@ mod tests {
             .unwrap();
         assert!(!missing.exists());
         assert_eq!(fs::read_to_string(&config).unwrap(), "custom\n");
+    }
+
+    #[test]
+    fn uninstall_checks_the_stop_result_before_disabling_or_removing_the_unit() {
+        let temp = TempDir::new("uninstall");
+        let unit = write_file(&temp.path().join(SERVICE), SERVICE_UNIT.as_bytes());
+        for result in ["exit-code", "", "success"] {
+            let mut calls = Vec::new();
+            let removal = uninstall_unit(&unit, |args| {
+                calls.push(args[0].to_owned());
+                assert_eq!(unit.exists(), args[0] != "daemon-reload");
+                match args {
+                    ["show", "--property=Result", "--value", SERVICE] => Ok(result.to_owned()),
+                    ["stop" | "disable", SERVICE] | ["daemon-reload"] => Ok(String::new()),
+                    _ => panic!("unexpected systemctl arguments: {args:?}"),
+                }
+            });
+            if result == "success" {
+                removal.unwrap();
+                assert_eq!(calls, ["stop", "show", "disable", "daemon-reload"]);
+                assert!(!unit.exists());
+            } else {
+                assert!(removal.is_err());
+                assert_eq!(calls, ["stop", "show"]);
+                assert!(unit.exists());
+            }
+        }
     }
 
     #[test]

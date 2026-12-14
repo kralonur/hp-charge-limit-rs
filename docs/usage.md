@@ -78,8 +78,10 @@ Bypass allows a full charge while powered off too; after boot, normal limiting
 resumes. While on AC, failed bypass/resume writes
 are retried on subsequent polls. Shutdown and service-stop writes are attempted
 once. A failed final write is logged and makes a foreground daemon or
-`service stop` return an error. An explicit `keep` skips the write unless
-bypass overrides it.
+`service stop` return an error. If the service reports a failed stop-mode
+write during `service uninstall`, the command returns an error and leaves
+the service installed. An explicit `keep` skips the write unless bypass
+overrides it.
 
 ## Daemon options
 

@@ -303,12 +303,30 @@ pub fn stop() -> Result<()> {
     let service = manager
         .open_service(SERVICE, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP)
         .context("open service (run as administrator)")?;
+    stop_checked(&service)
+}
+
+fn stop_checked(service: &windows_service::service::Service) -> Result<()> {
+    // The SCM only supplies a PID while the service is running.
     let pid = service.query_status().context("query service")?.process_id;
-    stop_and_wait(&service)?;
-    if let Some(pid) = pid
-        && paths::read_trimmed(&paths::at(paths::STOP_FAILURE)).and_then(|s| s.parse().ok())
-            == Some(pid)
-    {
+    stop_and_wait(service)?;
+    if let Some(pid) = pid {
+        check_stop_result(pid, &paths::at(paths::STOP_FAILURE))?;
+    }
+    Ok(())
+}
+
+fn check_stop_result(pid: u32, marker: &Path) -> Result<()> {
+    let failure = match fs::read_to_string(marker) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).context("Could not check the service stop result"),
+    };
+    let failed_pid: u32 = failure
+        .trim()
+        .parse()
+        .context("Invalid service stop result")?;
+    if failed_pid == pid {
         bail!("Service stopped but could not apply its stop mode. Check the service log.");
     }
     Ok(())
@@ -501,7 +519,7 @@ pub fn uninstall() -> Result<()> {
         }
         Err(e) => return Err(e).context("open service"),
     };
-    stop_and_wait(&service)?;
+    stop_checked(&service)?;
     service.delete().context("delete service")?;
     println!("removed service {SERVICE}");
     remove_installed_exe();
@@ -581,6 +599,18 @@ fn stop_and_wait(service: &windows_service::service::Service) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_failure_only_applies_to_the_service_that_was_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join(paths::STOP_FAILURE);
+        assert!(check_stop_result(42, &marker).is_ok());
+        fs::write(&marker, "42").unwrap();
+        assert!(check_stop_result(42, &marker).is_err());
+        assert!(check_stop_result(43, &marker).is_ok());
+        fs::write(&marker, "").unwrap();
+        assert!(check_stop_result(42, &marker).is_err());
+    }
 
     #[test]
     fn stopped_service_counts_as_existing() {
