@@ -191,6 +191,7 @@ prove charge blocking.
 | Victus 16-r1xxx | 8C99 | F.16 | Linux | works | works (blocks charging) |
 | Victus 16-r0xxx | 8BC2 | F.30 | Arch Linux | works | off behavior unverified; hold adds +240 mWh in 5 min while running (about 2.88 W) |
 | Victus 16-s0xxx | 8BD4 | F.29 | Windows | works: +0 mWh in 5 min while running ([#20](https://github.com/kralonur/hp-charge-limit-rs/issues/20)) | not tested |
+| Victus 16-d0xxx | 88F9 | F.05 | Windows | works: stopped at 80% and resumed after reconnecting AC below 75% ([#29](https://github.com/kralonur/hp-charge-limit-rs/issues/29)) | not tested |
 | Victus 16-e0xxx | 88ED | F.27 | Windows 10 | works | works (blocks charging) |
 | Victus 16-e0xxx | 88EB | F.21 | Windows 11 | works | +0 mWh in 5 min while running; historical off report: 78% → 76%, -724 mWh in 269 min (not a controlled shutdown test) ([#9](https://github.com/kralonur/hp-charge-limit-rs/issues/9)) |
 | Victus 16-e1xxx | 8A22 | F.28 | Windows | works | slow charge: about 3.5 W, 80% → 87% in 50 min off |
@@ -198,6 +199,7 @@ prove charge blocking.
 | Victus 15-fb0xxx (15-fb0051ax) | 8A3C | F.26 | Windows | works | slow charge: +185 mWh in 5 min while running (about 2.22 W); off slow charge reported, `--off-mode inhibit` reportedly blocks charging until AC unplug/replug; replacement battery with calibration issues ([#10](https://github.com/kralonur/hp-charge-limit-rs/issues/10)) |
 | Victus 15-fa1xxx | 8C2D | F.18 | Windows 11 | works | slow charge: about 2.34 W while running; no charge overnight in hibernate reported (shutdown test not reported) |
 | Victus 15-fa1xxx | 8BB1 | F.23 | Linux (direct ACPI test) | works | not tested |
+| Victus 15-fa0xxx (15-fa0350TX) | 8A4F | F.31 | Windows | works; hold also works while running | hold allowed charging: +6638 mWh in 36 min off; `--off-mode inhibit` blocked charging: +0 mWh in 35 min off ([#30](https://github.com/kralonur/hp-charge-limit-rs/issues/30)) |
 | Victus 15-fa0xxx | 8A4F | F.34 | Windows 11 | works | slow charge: about 2.4 W while running (off test not reported) |
 | Victus 15-fa2xxx | 8DCD | F.07 | Windows 11 | works | not tested |
 | Victus 15-fb2xxx (15-fb2111AX) | 8C2F | F.05 | Windows | works | not tested |
