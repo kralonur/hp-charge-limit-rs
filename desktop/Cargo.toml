@@ -22,8 +22,8 @@ tempfile = "3.27.0"
 ksni = { version = "0.3", features = ["blocking"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-tray-icon = { version = "0.21", optional = true }
-windows = { version = "0.62.2", features = [
+tray-icon = { version = "0.28", optional = true }
+windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",
