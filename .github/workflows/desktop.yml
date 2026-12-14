@@ -73,11 +73,12 @@ jobs:
 
       # Only list gui: the cache prunes targets per workspace, and all three
       # workspaces share one target directory. GPUI is the largest dependency.
+      # Both jobs restore on PRs, but only main saves these multi-GB caches.
       - name: Cache GUI build dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: gui -> ../target/desktop-ci
-          cache-on-failure: 'true'
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check installer syntax
         run: |
@@ -182,7 +183,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: gui -> ../target/desktop-ci
-          cache-on-failure: 'true'
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/')
