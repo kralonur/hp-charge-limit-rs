@@ -3,7 +3,16 @@
 use super::{BatterySnapshot, Energy, MICRO_PER_UNIT, Voltage};
 use crate::paths::{self, POWER_SUPPLY};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// sysfs distinguishes fixed (1) from programmable (2, e.g. USB PD PPS) power.
+pub(crate) fn adapter_online(adapter: &Path) -> Option<bool> {
+    match paths::read_trimmed(&adapter.join("online"))?.as_str() {
+        "0" => Some(false),
+        "1" | "2" => Some(true),
+        _ => None,
+    }
+}
 
 #[derive(Default)]
 struct Supplies {
@@ -41,7 +50,7 @@ impl Supplies {
     fn on_ac(&self) -> bool {
         self.adapters
             .iter()
-            .any(|path| paths::read_trimmed(&path.join("online")).as_deref() == Some("1"))
+            .any(|path| adapter_online(path) == Some(true))
     }
 
     fn attr(&self, name: &str) -> Option<String> {

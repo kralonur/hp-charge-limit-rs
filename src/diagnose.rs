@@ -104,12 +104,13 @@ fn supplies(report: &mut Report) -> bool {
         adapters.len(),
     );
     for adapter in adapters {
-        let (online, detail) = match paths::read_trimmed(&adapter.join("online")).as_deref() {
-            Some("1") => (true, "online"),
-            Some("0") => (true, "offline (normal when unplugged)"),
-            _ => (false, "missing or invalid online attribute"),
+        let online = power::adapter_online(&adapter);
+        let detail = match online {
+            Some(true) => "online",
+            Some(false) => "offline (normal when unplugged)",
+            None => "missing or invalid online attribute",
         };
-        ok &= report.check(online, adapter.display(), detail);
+        ok &= report.check(online.is_some(), adapter.display(), detail);
     }
     ok
 }

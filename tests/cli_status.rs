@@ -5,6 +5,42 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn status_and_diagnostics_agree_on_usb_power() {
+    let root = tempfile::tempdir().unwrap();
+    let adapter = root.path().join("sys/class/power_supply/USB");
+    fs::create_dir_all(&adapter).unwrap();
+    fs::write(adapter.join("type"), "USB_PD\n").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_hp-charge-limit-rs"))
+            .env(
+                "HP_CHARGE_LIMIT_RS_TEST_ROOT",
+                root.path().to_str().unwrap(),
+            )
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    for (value, on_ac, mark, detail) in [
+        ("2", true, "ok", "online"),
+        ("1", true, "ok", "online"),
+        ("0", false, "ok", "offline (normal when unplugged)"),
+        ("3", false, "fail", "missing or invalid online attribute"),
+    ] {
+        fs::write(adapter.join("online"), format!("{value}\n")).unwrap();
+        let status = cli(&["status", "--json", "--brief"]);
+        let snapshot: StatusSnapshot = serde_json::from_slice(&status.stdout).unwrap();
+        assert_eq!(snapshot.battery.on_ac, on_ac, "online={value}");
+
+        // Other diagnostics fail because the fixture has no firmware interface.
+        let report = cli(&["diagnose"]);
+        let report = String::from_utf8_lossy(&report.stdout);
+        let line = format!("[{mark}] {}: {detail}", adapter.display());
+        assert!(report.contains(&line), "{line} missing from {report}");
+    }
+}
+
+#[test]
 fn status_json_reads_battery_and_bypass_without_firmware_access() {
     let root = tempfile::tempdir().unwrap();
     let fixture = |path: &str, value: &str| {
