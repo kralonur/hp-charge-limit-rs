@@ -2,7 +2,7 @@ name: Desktop
 
 # Optional desktop builds stay separate from the CLI workspaces. The release
 # workflow reuses both jobs and publishes the Linux bundle, the Windows ZIP and
-# the unsigned installer; ordinary runs only upload Actions artifacts.
+# the unsigned installer. PRs run the smoke tests without shipping artifacts.
 
 on:
   push:
@@ -35,6 +35,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: "0"
+  # All three workspaces run from the repository root and share dependencies.
+  CARGO_TARGET_DIR: target/desktop-ci
+  # Cargo's dev profile reuses test dependencies and writes to debug/.
+  BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'dev' || 'release' }}
+  PROFILE_DIR: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
 
 jobs:
   linux:
@@ -44,11 +49,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # All three workspaces share one target directory so the core crate and
-      # the desktop library are not rebuilt for every workspace. Keep it
-      # relative: every cargo command below runs from the repository root.
-      CARGO_TARGET_DIR: target/desktop-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,21 +101,21 @@ jobs:
 
       - name: Build all three binaries
         run: |
-          cargo build --locked --release --bin hp-charge-limit-rs
-          cargo build --locked --release --manifest-path desktop/Cargo.toml --features tray
-          cargo build --locked --release --manifest-path gui/Cargo.toml
-          "$CARGO_TARGET_DIR/release/hp-charge-limit-rs" --version
-          test -x "$CARGO_TARGET_DIR/release/hp-charge-limit-gui"
-          test -x "$CARGO_TARGET_DIR/release/hp-charge-limit-tray"
+          cargo build --locked --profile "$BUILD_PROFILE" --bin hp-charge-limit-rs
+          cargo build --locked --profile "$BUILD_PROFILE" --manifest-path desktop/Cargo.toml --features tray
+          cargo build --locked --profile "$BUILD_PROFILE" --manifest-path gui/Cargo.toml
+          "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs" --version
+          test -x "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-gui"
+          test -x "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-tray"
 
       - name: Smoke-test the per-user installer
         run: |
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p "$tmp/bundle"
-          cp "$CARGO_TARGET_DIR/release/hp-charge-limit-rs" \
-             "$CARGO_TARGET_DIR/release/hp-charge-limit-gui" \
-             "$CARGO_TARGET_DIR/release/hp-charge-limit-tray" \
+          cp "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs" \
+             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-gui" \
+             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-tray" \
              "$tmp/bundle/"
           cp packaging/desktop/install.sh "$tmp/bundle/"
           chmod 755 "$tmp/bundle/install.sh"
@@ -137,6 +137,7 @@ jobs:
           test ! -e "$XDG_DATA_HOME/applications/io.github.kralonur.HpChargeLimit.Gui.desktop"
 
       - name: Package desktop bundle
+        if: github.event_name != 'pull_request'
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           name="hp-charge-limit-desktop-v$version-x86_64-unknown-linux-gnu"
@@ -151,6 +152,7 @@ jobs:
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: desktop-linux-x86_64-gnu
           path: |
@@ -166,7 +168,6 @@ jobs:
       run:
         shell: bash
     env:
-      CARGO_TARGET_DIR: target/desktop-ci
       # Match the core release: the exes run without the VC++ redistributable.
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
@@ -216,16 +217,16 @@ jobs:
 
       - name: Build all three binaries
         run: |
-          cargo build --locked --release --bin hp-charge-limit-rs
-          cargo build --locked --release --manifest-path desktop/Cargo.toml --features tray
-          cargo build --locked --release --manifest-path gui/Cargo.toml
-          "$CARGO_TARGET_DIR/release/hp-charge-limit-rs.exe" --version
-          test -f "$CARGO_TARGET_DIR/release/hp-charge-limit-gui.exe"
-          test -f "$CARGO_TARGET_DIR/release/hp-charge-limit-tray.exe"
+          cargo build --locked --profile "$BUILD_PROFILE" --bin hp-charge-limit-rs
+          cargo build --locked --profile "$BUILD_PROFILE" --manifest-path desktop/Cargo.toml --features tray
+          cargo build --locked --profile "$BUILD_PROFILE" --manifest-path gui/Cargo.toml
+          "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs.exe" --version
+          test -f "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-gui.exe"
+          test -f "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-tray.exe"
 
       - name: Smoke-test Windows service settings, upgrade and lifecycle
         run: |
-          exe="$CARGO_TARGET_DIR/release/hp-charge-limit-rs.exe"
+          exe="$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs.exe"
           installed=$(cygpath -u "${ProgramW6432:-$ProgramFiles}")/hp-charge-limit-rs/hp-charge-limit-rs.exe
           if sc.exe query hp-charge-limit-rs || test -e "$installed"; then
             echo 'Refusing to test over an existing installation.' >&2
@@ -279,22 +280,22 @@ jobs:
 
       - name: Build unsigned Windows installer
         shell: pwsh
-        run: ./packaging/windows/build.ps1 -BinaryDir "$env:CARGO_TARGET_DIR/release" -OutputDir dist
+        run: ./packaging/windows/build.ps1 -BinaryDir "$env:CARGO_TARGET_DIR/$env:PROFILE_DIR" -OutputDir dist
 
       - name: Smoke-test the unsigned Windows installer
         shell: pwsh
         run: |
           $installer = (Get-ChildItem -Path dist/*-setup.exe).FullName
-          ./packaging/windows/test-installer.ps1 -Installer $installer -BinaryDir "$env:CARGO_TARGET_DIR/release"
+          ./packaging/windows/test-installer.ps1 -Installer $installer -BinaryDir "$env:CARGO_TARGET_DIR/$env:PROFILE_DIR"
 
       - name: Smoke-test the per-user installer
         run: |
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           win_tmp=$(cygpath -w "$tmp")
-          cp "$CARGO_TARGET_DIR/release/hp-charge-limit-rs.exe" \
-             "$CARGO_TARGET_DIR/release/hp-charge-limit-gui.exe" \
-             "$CARGO_TARGET_DIR/release/hp-charge-limit-tray.exe" \
+          cp "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs.exe" \
+             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-gui.exe" \
+             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-tray.exe" \
              "$tmp/"
           cp packaging/desktop/install.ps1 "$tmp/"
           powershell -NoProfile -ExecutionPolicy Bypass -File "$win_tmp\install.ps1"
@@ -304,6 +305,7 @@ jobs:
           powershell -NoProfile -Command 'if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs\hp-charge-limit-desktop")) { exit 1 }'
 
       - name: Package desktop bundle
+        if: github.event_name != 'pull_request'
         run: |
           version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           name="hp-charge-limit-desktop-v$version-x86_64-pc-windows-msvc"
@@ -317,6 +319,7 @@ jobs:
           sha256sum "$name.zip" > "$name.zip.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: desktop-windows-x86_64-msvc
           path: |

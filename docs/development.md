@@ -1,5 +1,13 @@
 # Development
 
+## Desktop checks
+
+Pull requests run tests, Clippy and installer smoke tests on Linux and Windows,
+including the Windows service checks. The smoke tests use dev binaries to reuse
+the dependencies built for tests. Pushes to main, manual runs and releases
+build optimized binaries and upload desktop bundles. Only successful builds
+on main save the shared dependency caches.
+
 ## Publishing releases
 
 The release workflow uses current stable Rust and builds static
