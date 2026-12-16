@@ -37,6 +37,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(250);
 const IN_USE_TIMEOUT: Duration = Duration::from_secs(10);
+/// ERROR_FILE_NOT_FOUND: what starting a service without its exe gives
+const FILE_NOT_FOUND: i32 = 2;
 /// ERROR_ACCESS_DENIED: what deleting a running exe gives
 const ACCESS_DENIED: i32 = 5;
 /// ERROR_SHARING_VIOLATION: what overwriting a running exe gives
@@ -293,7 +295,12 @@ pub fn start() -> Result<()> {
         }
         _ => {}
     }
-    service.start::<&str>(&[]).context("start service")?;
+    match service.start::<&str>(&[]) {
+        Err(e) if os_code(&e) == Some(FILE_NOT_FOUND) => bail!(
+            "the service executable is missing; restore it with `service upgrade` (Update service from this app), then start the service again"
+        ),
+        result => result.context("start service")?,
+    }
     println!("start requested for service {SERVICE} with its existing configuration");
     Ok(())
 }

@@ -39,7 +39,9 @@ service installation without resetting its settings, choose **Service management
 → Update service from this app**, or run `service upgrade` with the new CLI
 from an Administrator terminal. Uninstalling the app leaves the service and its
 settings intact; remove the service separately in the dashboard or with
-`service uninstall`. See [installer details](../packaging/windows/).
+`service uninstall`. If the service copy was deleted (Windows reports
+"cannot find the file" when starting), the same update restores it.
+See [installer details](../packaging/windows/).
 
 **Test in this order** and stop at the first step that fails. If you already
 have the service or a foreground daemon running, stop it first so it does

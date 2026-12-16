@@ -137,8 +137,23 @@ pub fn upgrade() -> Result<()> {
     let target = installed_exe();
     read_command(&query_command(&service)?, &target)?;
     let source = std::env::current_exe().context("Locate the bundled CLI")?;
-    let current = fs::read(&target).context("Read the installed service executable")?;
     let replacement = fs::read(&source).context("Read the bundled service executable")?;
+    let current = match fs::read(&target) {
+        Ok(current) => current,
+        // A service without its exe cannot run, so restore it in place.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            fs::create_dir_all(install_dir()).context("Create the service folder")?;
+            let mut file = tempfile::NamedTempFile::new_in(install_dir())
+                .context("Stage service executable")?;
+            io::Write::write_all(&mut file, &replacement)?;
+            file.as_file().sync_all()?;
+            file.persist_noclobber(&target)
+                .context("Restore the service executable")?;
+            println!("Restored the missing service executable.");
+            return Ok(());
+        }
+        Err(e) => return Err(e).context("Read the installed service executable"),
+    };
     if current == replacement {
         println!("Service already uses this version.");
         return Ok(());
