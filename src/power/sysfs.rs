@@ -62,7 +62,10 @@ impl Supplies {
     }
 
     fn capacity(&self) -> Option<u8> {
-        self.attr("capacity")?.parse().ok()
+        self.attr("capacity")?
+            .parse()
+            .ok()
+            .filter(|&pct| pct <= 100)
     }
 
     /// Full capacity relative to design capacity, including charge-based batteries.

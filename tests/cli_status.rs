@@ -120,6 +120,23 @@ fn status_json_reads_battery_and_bypass_without_firmware_access() {
     assert!(brief.settings.is_none() && brief.startup.is_none() && brief.last_off.is_none());
     assert!(brief.next_check_unix_ms.is_none());
 
+    for (value, expected) in [
+        ("0", Some(0)),
+        ("100", Some(100)),
+        ("101", None),
+        ("255", None),
+    ] {
+        fixture("sys/class/power_supply/BAT1/capacity", value);
+        for args in [&[][..], &["--brief"]] {
+            let snapshot: StatusSnapshot = serde_json::from_slice(&status(args)).unwrap();
+            assert_eq!(
+                snapshot.battery.capacity, expected,
+                "capacity={value} {args:?}"
+            );
+            assert!(snapshot.battery.on_ac);
+        }
+    }
+    fixture("sys/class/power_supply/BAT1/capacity", "74");
     fixture("sys/class/power_supply/BAT1/present", "0");
     fixture("sys/class/power_supply/AC/scope", "Device");
     let changed: StatusSnapshot = serde_json::from_slice(&status(&["--brief"])).unwrap();

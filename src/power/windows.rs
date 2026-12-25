@@ -46,8 +46,7 @@ pub fn capacity() -> Option<u8> {
 }
 
 fn capacity_from(status: &SYSTEM_POWER_STATUS) -> Option<u8> {
-    (has_battery(status) && status.BatteryLifePercent != UNKNOWN)
-        .then_some(status.BatteryLifePercent)
+    (has_battery(status) && status.BatteryLifePercent <= 100).then_some(status.BatteryLifePercent)
 }
 
 pub fn energy() -> Option<Energy> {
@@ -115,13 +114,17 @@ pub fn power_watts() -> Option<f64> {
 }
 
 fn power_watts_from(battery: &Object) -> Option<f64> {
-    let rate = |name| {
-        battery
-            .i32(name)
-            .filter(|&mw| mw != UNKNOWN_RATE)
-            .map_or(0, i32::unsigned_abs)
-    };
-    Some(f64::from(rate("ChargeRate").max(rate("DischargeRate"))) / MILLI_PER_UNIT)
+    watts_from_rates(battery.i32("ChargeRate"), battery.i32("DischargeRate"))
+}
+
+fn watts_from_rates(charge: Option<i32>, discharge: Option<i32>) -> Option<f64> {
+    let mw = [charge, discharge]
+        .into_iter()
+        .flatten()
+        .filter(|&mw| mw != UNKNOWN_RATE)
+        .map(i32::unsigned_abs)
+        .max()?;
+    Some(f64::from(mw) / MILLI_PER_UNIT)
 }
 
 pub fn manufacturer() -> Option<String> {
@@ -185,4 +188,38 @@ pub(crate) fn brief_reading() -> (Option<u8>, bool) {
         status.as_ref().and_then(capacity_from),
         status.is_some_and(|s| s.ACLineStatus == AC_ONLINE),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capacity_requires_a_battery_and_a_valid_percentage() {
+        for (flag, percent, expected) in [
+            (0, 0, Some(0)),
+            (UNKNOWN, 100, Some(100)),
+            (0, 101, None),
+            (0, UNKNOWN, None),
+            (NO_SYSTEM_BATTERY, 50, None),
+        ] {
+            let status = SYSTEM_POWER_STATUS {
+                BatteryFlag: flag,
+                BatteryLifePercent: percent,
+                ..Default::default()
+            };
+            assert_eq!(capacity_from(&status), expected);
+        }
+    }
+
+    #[test]
+    fn rates_distinguish_unknown_from_zero_and_use_the_largest_magnitude() {
+        let unknown = Some(UNKNOWN_RATE);
+        assert_eq!(watts_from_rates(None, None), None);
+        assert_eq!(watts_from_rates(unknown, None), None);
+        assert_eq!(watts_from_rates(unknown, unknown), None);
+        assert_eq!(watts_from_rates(unknown, Some(0)), Some(0.0));
+        assert_eq!(watts_from_rates(Some(2500), unknown), Some(2.5));
+        assert_eq!(watts_from_rates(Some(2500), Some(-3750)), Some(3.75));
+    }
 }
