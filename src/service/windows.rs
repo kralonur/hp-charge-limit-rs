@@ -23,7 +23,7 @@ use windows_service::service::{
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 mod settings;
-pub use settings::{charge_settings, configure, upgrade};
+pub use settings::{configure, upgrade};
 
 pub const SERVICE: &str = "hp-charge-limit-rs";
 const DISPLAY_NAME: &str = "HP charge limit";
@@ -87,7 +87,32 @@ pub fn service_state() -> String {
     }
 }
 
-pub(crate) fn desktop_status() -> (ServiceStatus, Option<u32>) {
+/// Answers for the desktop status, each a cheap in-process SCM query.
+pub(crate) struct Unit;
+
+impl Unit {
+    pub fn query() -> Self {
+        Self
+    }
+
+    pub fn status(&self) -> (ServiceStatus, Option<u32>) {
+        desktop_status()
+    }
+
+    pub fn charge_settings(&self, installed: bool) -> Result<ChargeSettings> {
+        settings::charge_settings(installed)
+    }
+
+    pub fn startup_enabled(&self) -> Result<bool> {
+        startup_enabled()
+    }
+
+    pub fn can_uninstall(&self) -> bool {
+        can_uninstall()
+    }
+}
+
+fn desktop_status() -> (ServiceStatus, Option<u32>) {
     match query_status() {
         Ok(status) => match status.current_state {
             ServiceState::Running => (ServiceStatus::Running, status.process_id),
@@ -339,7 +364,7 @@ fn check_stop_result(pid: u32, marker: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn startup_enabled() -> Result<bool> {
+fn startup_enabled() -> Result<bool> {
     let service = settings::open(ServiceAccess::empty())?;
     match service.query_config()?.start_type {
         ServiceStartType::AutoStart => Ok(true),
@@ -369,7 +394,7 @@ pub fn recent_logs() -> Result<String> {
     Ok(tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
 }
 
-pub fn can_uninstall() -> bool {
+fn can_uninstall() -> bool {
     matches!(service_state().as_str(), "active" | "stopped")
 }
 
