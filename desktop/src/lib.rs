@@ -1,4 +1,7 @@
 //! Shared, non-GPU desktop operations. The CLI never depends on this crate.
+rust_i18n::i18n!("locales", fallback = "en");
+pub mod i18n;
+
 use hp_charge_limit_protocol::API_VERSION;
 pub use hp_charge_limit_protocol::{
     ChargeSettings, Mode, ServiceStatus, StatusSnapshot, StopAction, WatchResult,
@@ -231,11 +234,7 @@ fn elevated_command(cli: &Path, action: Action) -> Command {
 
 #[cfg(target_os = "linux")]
 fn autostart_path() -> Result<PathBuf, String> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .ok_or_else(|| "Could not locate your configuration directory".to_string())?;
+    let base = i18n::config_dir()?;
     Ok(base.join("autostart/io.github.kralonur.HpChargeLimit.Tray.desktop"))
 }
 
