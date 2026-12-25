@@ -50,8 +50,10 @@ keep the default 40–50% band. If a Linux configuration file already exists,
 setup keeps it and offers editing after installation. `service setup` is
 fresh-only on both platforms; `service start` starts an existing service. If setup fails while
 configuring or starting a new service, it attempts to roll back that install.
-On Windows the protected CLI and data directory remain for a retry. Fresh
-setup reuses an identical CLI but will not replace a different version.
+On Linux, rollback tries to disable boot startup and keeps the new files if
+it cannot verify a clean stop or disable the service. On Windows the protected
+CLI and data directory remain for a retry. Fresh setup reuses an identical CLI
+but will not replace a different version.
 Linux needs `acpi_call` for the running kernel (DKMS also needs matching
 headers), ACPICA's `iasl` in PATH for firmware discovery, polkit with a desktop
 authentication agent, and systemd. Install prerequisites with your distro's

@@ -449,9 +449,17 @@ impl SetupFiles {
         mut systemctl: impl FnMut(&[&str]) -> Result<String>,
     ) -> Result<()> {
         if self.enable_attempted {
-            // Keep the files if we can't verify the service was stopped and disabled.
-            systemctl(&["stop", SERVICE])?;
-            systemctl(&["disable", SERVICE])?;
+            // A failed setup may already have enabled boot startup. Undo that
+            // even if stopping failed, but keep the files if either step failed.
+            let stop = stop_checked(&mut systemctl);
+            let disable = systemctl(&["disable", SERVICE]);
+            match (stop, disable) {
+                (Err(stop), Err(disable)) => {
+                    return Err(stop.context(format!("also failed to disable: {disable:#}")));
+                }
+                (Err(error), _) | (_, Err(error)) => return Err(error),
+                (Ok(()), Ok(_)) => {}
+            }
         }
         for path in self.created.iter().rev() {
             match fs::remove_file(path) {
@@ -830,22 +838,33 @@ mod tests {
         let mut files = SetupFiles::default();
         files.write_new(&unit, 0o644, |_| Ok(())).unwrap();
         files.enable_attempted = true;
-        assert!(
-            files
-                .rollback(&unit, |_| Err(anyhow::anyhow!("could not stop service")))
-                .is_err()
-        );
+        let error = files
+            .rollback(&unit, |args| anyhow::bail!("could not {}", args[0]))
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("could not stop"));
+        assert!(format!("{error:#}").contains("could not disable"));
         assert!(unit.exists());
+
+        for result in ["exit-code", ""] {
+            let mut calls = Vec::new();
+            let rollback = files.rollback(&unit, |args| {
+                calls.push(args[0].to_owned());
+                Ok(result.to_owned())
+            });
+            assert!(rollback.is_err());
+            assert_eq!(calls, ["stop", "show", "disable"]);
+            assert!(unit.exists());
+        }
 
         let mut calls = Vec::new();
         files
             .rollback(&unit, |args| {
-                calls.push(args[0].to_string());
+                calls.push(args[0].to_owned());
                 assert_eq!(unit.exists(), args[0] != "daemon-reload");
-                Ok(String::new())
+                Ok("success".into())
             })
             .unwrap();
-        assert_eq!(calls, ["stop", "disable", "daemon-reload"]);
+        assert_eq!(calls, ["stop", "show", "disable", "daemon-reload"]);
     }
 
     #[test]
