@@ -17,6 +17,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use hp_charge_limit_desktop::{self as desktop, Action, ChargeSettings, ServiceStatus};
+use hp_charge_limit_desktop::{i18n, t};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STATUS_REFRESH: Duration = Duration::from_secs(5);
@@ -29,10 +30,10 @@ fn seconds_until_check(deadline: Option<u64>, now: SystemTime) -> Option<u64> {
 
 fn next_check_copy(deadline: Option<u64>, now: SystemTime) -> String {
     match seconds_until_check(deadline, now) {
-        Some(0) => "Waiting for the next service check… Battery readings may lag.".into(),
-        Some(seconds) => format!("Next service check in {seconds}s. Battery readings may lag."),
+        Some(0) => t!("check.waiting"),
+        Some(seconds) => t!("check.countdown", seconds = seconds),
         None => {
-            "Mode changes are picked up on the service’s next check. Countdown unavailable.".into()
+            t!("check.unavailable")
         }
     }
 }
@@ -172,38 +173,29 @@ impl Dashboard {
             && self.snapshot.prerequisite.is_none()
     }
 
-    fn charge_control_copy(&self) -> (&'static str, &'static str) {
+    fn charge_control_copy(&self) -> (String, String) {
         if !self.loaded {
-            ("Connecting…", "Reading battery and service status.")
+            (t!("charge.connecting"), t!("charge.reading"))
         } else if self.snapshot.service_state != ServiceStatus::Running {
-            (
-                "Charge controls unavailable",
-                "The service must be running to change charge mode.",
-            )
+            (t!("charge.unavailable"), t!("charge.requires_service"))
         } else if self.snapshot.applied_bypass != Some(self.snapshot.bypass) {
             let title = if self.snapshot.bypass {
-                "Full charge requested"
+                t!("charge.request_full")
             } else {
-                "Charge limiting requested"
+                t!("charge.request_limit")
             };
             let detail = if self.snapshot.applied_bypass.is_none() {
-                "The service has not confirmed the charge mode."
+                t!("charge.unconfirmed")
             } else if self.snapshot.on_ac {
-                "Waiting for the service to apply the change. Check the logs if it persists."
+                t!("charge.pending")
             } else {
-                "The service applies changes when plugged in."
+                t!("charge.needs_ac")
             };
             (title, detail)
         } else if self.snapshot.bypass {
-            (
-                "Charge limiting paused",
-                "Full charging is allowed until you resume limiting or reboot.",
-            )
+            (t!("charge.paused"), t!("charge.until_reboot"))
         } else {
-            (
-                "Charge limiting on",
-                "Charging follows your configured thresholds.",
-            )
+            (t!("charge.enabled"), t!("charge.thresholds"))
         }
     }
 
@@ -220,63 +212,55 @@ impl Dashboard {
         }
         let notice = match result {
             // The flag confirms the request; the daemon reports acceptance separately.
-            Ok(_) if let Action::Bypass(enabled) = action => (self.snapshot.bypass != enabled)
-                .then(|| (true, "Could not verify the requested charge mode.".into())),
+            Ok(_) if let Action::Bypass(enabled) = action => (self.snapshot.cli_error.is_some()
+                || self.snapshot.bypass != enabled)
+                .then(|| (true, t!("charge.not_verified"))),
             Ok(_) if matches!(action, Action::Setup(_) | Action::Start) => {
                 match &self.snapshot.service_state {
                     ServiceStatus::Running => Some((
                         false,
                         if matches!(action, Action::Setup(_)) {
-                            "Service installed and started.".into()
+                            t!("service.installed")
                         } else {
-                            "Service started.".into()
+                            t!("service.started")
                         },
                     )),
                     // The setup card shows live progress while startup is pending.
                     ServiceStatus::Starting => None,
-                    ServiceStatus::Stopped => Some((
-                        true,
-                        "The service is not running. Check the service log before retrying.".into(),
-                    )),
-                    ServiceStatus::Missing => {
-                        Some((true, "The service was not found after the request.".into()))
+                    ServiceStatus::Stopped => Some((true, t!("service.not_running"))),
+                    ServiceStatus::Missing => Some((true, t!("service.not_found"))),
+                    ServiceStatus::Unavailable(message) => {
+                        Some((true, t!("service.unconfirmed", message = message)))
                     }
-                    ServiceStatus::Unavailable(message) => Some((
-                        true,
-                        format!("Could not confirm that the service is running: {message}"),
-                    )),
                 }
             }
             Ok(_) if let Action::Configure(expected) = action => {
                 if self.snapshot.settings.as_ref() == Some(&Ok(expected)) {
                     self.settings_draft = None;
-                    Some((false, "Charging settings saved.".into()))
+                    Some((false, t!("settings.saved")))
                 } else {
-                    Some((true, "Could not verify the saved charging settings. Refresh and check the service status.".into()))
+                    Some((true, t!("settings.unverified")))
                 }
             }
             Ok(_) if action == Action::Stop => {
                 Some(if self.snapshot.service_state == ServiceStatus::Stopped {
-                    (false, "Service stopped.".into())
+                    (false, t!("service.stopped"))
                 } else {
-                    (true, "Could not verify that the service stopped.".into())
+                    (true, t!("service.stop_unverified"))
                 })
             }
             Ok(_) if let Action::Startup(enabled) = action => {
                 Some(if self.snapshot.startup == Some(Ok(enabled)) {
-                    (false, "Service startup updated.".into())
+                    (false, t!("service.startup_updated"))
                 } else {
-                    (true, "Could not verify the new startup setting.".into())
+                    (true, t!("service.startup_unverified"))
                 })
             }
             Ok(_) if action == Action::Uninstall => {
                 Some(if self.snapshot.service_state == ServiceStatus::Missing {
-                    (false, "Service removed.".into())
+                    (false, t!("service.removed"))
                 } else {
-                    (
-                        true,
-                        "The service still appears installed. Refresh and check its status.".into(),
-                    )
+                    (true, t!("service.remove_unverified"))
                 })
             }
             Ok(message) => Some((false, message)),
@@ -318,11 +302,7 @@ impl Dashboard {
             return;
         }
         if report {
-            self.tool_report = Some((
-                action,
-                false,
-                "Waiting for authorization or a result…".into(),
-            ));
+            self.tool_report = Some((action, false, t!("action.waiting")));
         }
         // Discard any in-flight read so it cannot overwrite the action's newer state.
         self.refresh_task.take();
@@ -355,49 +335,132 @@ impl Dashboard {
         let needs_driver = self.snapshot.driver_hint.is_some();
         let installing = matches!(self.applying, Some(Action::Setup(_)));
         let starting = self.applying == Some(Action::Start);
-        div().v_flex().gap_4().p_6().rounded_xl().border_1().border_color(cx.theme().border)
-            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD)
-                .child(if missing { "Set up charge limiting" } else if stopped { "Your service is stopped" } else if start_pending { "Your service is starting" } else { "Service status unavailable" }))
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(
-                if missing {
-                    "To enable automatic charge limiting, check your model and run read-only diagnostics. Installation starts the service now and at every boot."
-                } else if stopped {
-                    "Your existing installation and settings will be kept. Starting the service does not change whether it starts at boot."
-                } else if start_pending {
-                    "The dashboard checks the service status every five seconds."
-                } else {
-                    "Refresh after the service finishes transitioning, or check your operating system's service manager. Setup is disabled while status is uncertain."
-                }))
+        div()
+            .v_flex()
+            .gap_4()
+            .p_6()
+            .rounded_xl()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if missing {
+                        t!("setup.title")
+                    } else if stopped {
+                        t!("setup.stopped")
+                    } else if start_pending {
+                        t!("setup.starting")
+                    } else {
+                        t!("setup.unavailable")
+                    }),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if missing {
+                        t!("setup.instructions")
+                    } else if stopped {
+                        t!("setup.preserve")
+                    } else if start_pending {
+                        t!("setup.refresh")
+                    } else {
+                        t!("setup.uncertain")
+                    }),
+            )
             .when_some(self.snapshot.prerequisite.clone(), |this, message| {
                 this.child(div().text_sm().text_color(cx.theme().danger).child(message))
             })
             .when(missing, |this| {
                 #[cfg(target_os = "linux")]
-                let this = this.when(needs_driver, |this| this.child(Button::new("load-driver-setup").outline().label("Load ACPI driver")
-                    .disabled(busy).on_click(cx.listener(|view, _, _, cx| view.run_action(Action::LoadDriver, cx)))));
-                this.child(Button::new("compatibility-guide").ghost().icon(IconName::ExternalLink).label("Compatibility and verification guide")
-                    .on_click(|_, _, cx| cx.open_url("https://github.com/kralonur/hp-charge-limit-rs#tested-models")))
-                    .child(Button::new("diagnose").outline().icon(IconName::SquareTerminal).loading(diagnosing)
-                        .label(if diagnosing { "Reading diagnostics…" } else { "Run read-only diagnostics" })
+                let this = this.when(needs_driver, |this| {
+                    this.child(
+                        Button::new("load-driver-setup")
+                            .outline()
+                            .label(t!("action.driver"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.run_action(Action::LoadDriver, cx)
+                            })),
+                    )
+                });
+                this.child(
+                    Button::new("compatibility-guide")
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .label(t!("setup.guide"))
+                        .on_click(|_, _, cx| {
+                            cx.open_url(
+                                "https://github.com/kralonur/hp-charge-limit-rs#tested-models",
+                            )
+                        }),
+                )
+                .child(
+                    Button::new("diagnose")
+                        .outline()
+                        .icon(IconName::SquareTerminal)
+                        .loading(diagnosing)
+                        .label(if diagnosing {
+                            t!("setup.diagnosing")
+                        } else {
+                            t!("setup.diagnose")
+                        })
                         .disabled(busy && !diagnosing)
-                        .on_click(cx.listener(|view, _, _, cx| view.run_action(Action::Diagnose, cx))))
-                    .child(div().text_sm().text_color(cx.theme().muted_foreground)
-                        .child("Readback alone does not prove that firmware control is compatible or safe on your model. Hold behavior must be verified manually; on some boards it only slows charging."))
-                    .child(self.charging_settings(window, cx))
-                    .child(Checkbox::new("setup-consent").w_full().text_sm().checked(self.setup_consent)
-                        .label("I checked compatibility and agree to install and enable the service.")
+                        .on_click(
+                            cx.listener(|view, _, _, cx| view.run_action(Action::Diagnose, cx)),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("setup.safety")),
+                )
+                .child(self.charging_settings(window, cx))
+                .child(
+                    Checkbox::new("setup-consent")
+                        .w_full()
+                        .text_sm()
+                        .checked(self.setup_consent)
+                        .label(t!("setup.consent"))
                         .disabled(busy)
-                        .on_click(cx.listener(|view, checked, _, cx| { view.setup_consent = *checked; cx.notify(); })))
-                    .child(Button::new("install-service").primary().icon(IconName::ShieldCheck).loading(installing)
-                        .label(if installing { "Setting up service…" } else { "Install and enable service" })
+                        .on_click(cx.listener(|view, checked, _, cx| {
+                            view.setup_consent = *checked;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("install-service")
+                        .primary()
+                        .icon(IconName::ShieldCheck)
+                        .loading(installing)
+                        .label(if installing {
+                            t!("setup.installing")
+                        } else {
+                            t!("setup.install")
+                        })
                         .disabled(!self.can_install() && !installing)
-                        .on_click(cx.listener(|view, _, _, cx| view.run_action(Action::Setup(view.settings_draft), cx))))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.run_action(Action::Setup(view.settings_draft), cx)
+                        })),
+                )
             })
             .when(stopped, |this| {
-                this.child(Button::new("start-service").primary().icon(IconName::Play).loading(starting)
-                    .label(if starting { "Starting service…" } else { "Start existing service" })
-                    .disabled(!self.can_start() && !starting)
-                    .on_click(cx.listener(|view, _, _, cx| view.run_action(Action::Start, cx))))
+                this.child(
+                    Button::new("start-service")
+                        .primary()
+                        .icon(IconName::Play)
+                        .loading(starting)
+                        .label(if starting {
+                            t!("setup.starting_action")
+                        } else {
+                            t!("setup.start")
+                        })
+                        .disabled(!self.can_start() && !starting)
+                        .on_click(cx.listener(|view, _, _, cx| view.run_action(Action::Start, cx))),
+                )
             })
             .when_some(self.notice.clone(), |this, (error, message)| {
                 this.child(Self::feedback(error, message, cx))
@@ -627,6 +690,7 @@ impl Render for Dashboard {
 }
 
 fn main() {
+    i18n::reload();
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(|cx| {
@@ -782,8 +846,8 @@ mod tests {
         assert_eq!(
             view.charge_control_copy(),
             (
-                "Charge limiting paused",
-                "Full charging is allowed until you resume limiting or reboot.",
+                "Charge limiting paused".to_string(),
+                "Full charging is allowed until you resume limiting or reboot.".to_string(),
             )
         );
         view.snapshot.bypass = false;
