@@ -69,7 +69,10 @@ itself never runs elevated.
   settings** also edits the polling interval, running mode, low-battery
   shutdown exception, stop mode, and Linux notification broadcasts. Saving
   restarts a running service, preserves boot startup, and leaves a stopped
-  service stopped. For models that only slow charging in Hold, try Inhibit.
+  service stopped. On Windows, if a running service was externally set to
+  **Disabled**, set its startup type to **Manual** or **Automatic** before
+  saving settings or updating the service. For models that only slow charging
+  in Hold, try Inhibit.
 - **Service management** stops the service, toggles boot startup independently
   of running state, or removes the service with confirmation. Windows can also
   update the installed service binary from the current desktop bundle without

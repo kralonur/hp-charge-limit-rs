@@ -175,6 +175,18 @@ pub fn upgrade() -> Result<()> {
     apply_with_restart(&service, || replace(replacement), || replace(backup))
 }
 
+fn should_restart(state: ServiceState, startup: ServiceStartType) -> Result<bool> {
+    match state {
+        ServiceState::Stopped => Ok(false),
+        // Disabling a running service leaves it running, but blocks the next start.
+        ServiceState::Running if startup == ServiceStartType::Disabled => bail!(
+            "The running service is disabled. Set its startup type to Manual or Automatic before restarting it."
+        ),
+        ServiceState::Running => Ok(true),
+        _ => bail!("Wait for the service to finish transitioning before saving."),
+    }
+}
+
 fn apply_with_restart(
     service: &Service,
     apply: impl FnOnce() -> Result<()>,
@@ -184,19 +196,19 @@ fn apply_with_restart(
         .query_status()
         .context("Query service before saving")?
         .current_state;
-    ensure!(
-        matches!(state, ServiceState::Stopped | ServiceState::Running),
-        "Wait for the service to finish transitioning before saving."
-    );
+    let startup = service
+        .query_config()
+        .context("Check service startup type before saving")?
+        .start_type;
+    if !should_restart(state, startup)? {
+        return apply();
+    }
     let start = || {
         service
             .start::<&str>(&[])
             .context("Start service")
             .and_then(|()| wait_for_start(service))
     };
-    if state != ServiceState::Running {
-        return apply();
-    }
     stop_and_wait(service)?;
     if let Err(error) = apply() {
         return match start() {
@@ -227,6 +239,21 @@ fn apply_with_restart(
 mod tests {
     use super::*;
     use crate::cli::StopAction;
+
+    #[test]
+    fn disabled_service_can_be_edited_only_when_stopped() {
+        assert!(should_restart(ServiceState::Running, ServiceStartType::Disabled).is_err());
+        assert!(!should_restart(ServiceState::Stopped, ServiceStartType::Disabled).unwrap());
+    }
+
+    #[test]
+    fn restart_only_running_services_and_reject_transitions() {
+        for startup in [ServiceStartType::AutoStart, ServiceStartType::OnDemand] {
+            assert!(should_restart(ServiceState::Running, startup).unwrap());
+            assert!(!should_restart(ServiceState::Stopped, startup).unwrap());
+            assert!(should_restart(ServiceState::StopPending, startup).is_err());
+        }
+    }
 
     #[test]
     fn reads_standard_service_command_and_keeps_other_options() {
