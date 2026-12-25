@@ -184,6 +184,17 @@ fn sbcc_interface(source: &str) -> Result<Interface> {
     }
 }
 
+/// Whether the AML can declare a target method. AML stores each name segment
+/// as four literal bytes, so a table without any target's name declares none
+/// and needs no disassembly. A match may still be a reference or plain data.
+fn may_declare_target(aml: &[u8]) -> bool {
+    aml.windows(4).any(|name| {
+        TARGETS
+            .iter()
+            .any(|target| target.as_bytes().ends_with(name))
+    })
+}
+
 fn declaration(line: &str) -> Option<(&str, u8)> {
     let fields = line
         .trim()
@@ -303,6 +314,10 @@ fn discover(tables: &[PathBuf], iasl: &Path) -> Result<Interface> {
             "bad table length/checksum: {}",
             table.display()
         );
+        // Laptops ship dozens of SSDTs, and iasl dominates discovery time.
+        if !may_declare_target(&data) {
+            continue;
+        }
         let stem = format!("table-{index:03}");
         let aml = format!("{stem}.aml");
         let dsl = format!("{stem}.dsl");
@@ -386,6 +401,36 @@ mod tests {
             Interface::SbcoBytes
         );
         assert!(select([Some(0), None, Some(0), Some(1)], Some(INTEGER)).is_err());
+    }
+
+    #[test]
+    fn only_tables_naming_a_target_are_disassembled() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = |file: &str, aml: &[u8]| {
+            let mut data = vec![0; 36];
+            data[..4].copy_from_slice(b"SSDT");
+            data.extend_from_slice(aml);
+            let length = data.len() as u32;
+            data[4..8].copy_from_slice(&length.to_le_bytes());
+            data[9] = data.iter().fold(0u8, |sum, b| sum.wrapping_sub(*b));
+            let path = dir.path().join(file);
+            fs::write(&path, data).unwrap();
+            path
+        };
+        let error = |tables: &[PathBuf]| {
+            let error = discover(tables, Path::new("/nonexistent/iasl")).unwrap_err();
+            format!("{error:#}")
+        };
+        let unrelated = table("SSDT1", b"WMID SBC GBC_ sbcc");
+        let message = error(std::slice::from_ref(&unrelated));
+        assert!(message.contains("unsupported/incomplete"), "{message}");
+        for target in TARGETS {
+            // unaligned, and at the very end of the table
+            let name = target.rsplit('.').next().unwrap();
+            let named = table("SSDT2", format!("x{name}").as_bytes());
+            let message = error(&[unrelated.clone(), named]);
+            assert!(message.contains("cannot run iasl"), "{name}: {message}");
+        }
     }
 
     #[test]

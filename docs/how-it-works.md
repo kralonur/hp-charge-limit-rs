@@ -79,9 +79,10 @@ interface on Windows (see [Tested models](../README.md#tested-models)). Linux pr
 `GBCO`/`SBCO` when declared, otherwise using the `GBCC`/`SBCC`
 interface. Before any charge-control call, ACPICA's `iasl` inspects the
 DSDT and SSDTs (including dynamically loaded tables) offline to discover
-method signatures. Supported pairs are `GBCO(0)`/`SBCO(1)` (packed integer),
-`GBCO(0)`/`SBCO(4)` (four byte arguments), and `GBCC(0)`/`SBCC(1)` (buffer
-or integer). For SBCC, discovery also inspects the method body: a DWORD
+method signatures. AML stores method names as literal bytes, so tables that
+contain none of the four names are skipped without running `iasl`. Supported
+pairs are `GBCO(0)`/`SBCO(1)` (packed integer), `GBCO(0)`/`SBCO(4)` (four byte
+arguments), and `GBCC(0)`/`SBCC(1)` (buffer or integer). For SBCC, discovery also inspects the method body: a DWORD
 extracted from `Arg0` at offset `0x10` selects the buffer format; direct
 `Arg0 & 0xFF` / `Arg0 & 0xFF00` checks select the integer format.
 Unknown, incomplete, or ambiguous signatures, argument uses, and tool failures are rejected;
