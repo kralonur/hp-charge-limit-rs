@@ -13,6 +13,7 @@ tray = ["dep:ksni", "dep:tray-icon"]
 
 [dependencies]
 hp-charge-limit-protocol = { path = "../protocol" }
+rust-i18n = "4.2.4"
 serde_json = "1"
 
 [dev-dependencies]
