@@ -564,12 +564,21 @@ mod tests {
     fn quitting_interrupts_the_wait_between_refreshes() {
         let controller = Controller::new();
         assert!(controller.sleep_while_running(Duration::from_millis(1)));
-        let waiting = Arc::clone(&controller);
-        let waiter =
-            std::thread::spawn(move || waiting.sleep_while_running(Duration::from_secs(60)));
-        controller.request_quit();
-        assert!(!waiter.join().unwrap());
-        assert!(!controller.is_running());
+        // Hold the lock until the condvar atomically starts waiting. Otherwise
+        // quit can win the race and the test passes even without notify_all.
+        let mut running = controller.running.lock().unwrap();
+        let quitting = Arc::clone(&controller);
+        let quitter = std::thread::spawn(move || quitting.request_quit());
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while *running {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let (guard, result) = controller.quit.wait_timeout(running, remaining).unwrap();
+            assert!(!result.timed_out(), "quit did not wake the refresh waiter");
+            running = guard;
+        }
+        drop(running);
+        quitter.join().unwrap();
+        assert!(!controller.sleep_while_running(Duration::from_millis(1)));
     }
 
     #[test]
