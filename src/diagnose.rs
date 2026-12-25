@@ -90,7 +90,7 @@ fn supplies(report: &mut Report) -> bool {
     let mut ok = match power::battery() {
         Some(path) => {
             report.line("ok", "battery", path.display());
-            match power::capacity().filter(|&capacity| capacity <= 100) {
+            match power::capacity() {
                 Some(capacity) => report.check(true, "capacity", format!("{capacity}%")),
                 None => report.check(false, "capacity", "missing or invalid sysfs capacity"),
             }
@@ -126,7 +126,7 @@ fn supplies(report: &mut Report) -> bool {
             "no system battery"
         },
     );
-    match power::capacity().filter(|&capacity| capacity <= 100) {
+    match power::capacity() {
         Some(capacity) => ok &= report.check(true, "capacity", format!("{capacity}%")),
         None => ok &= report.check(false, "capacity", "unknown"),
     }
