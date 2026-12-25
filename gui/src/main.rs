@@ -524,7 +524,12 @@ impl Render for Dashboard {
                                 .disabled(self.applying.is_some())
                                 .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))))
                     )
-                    .when_some(s.cli_error.clone(), |this, error| this.child(Self::feedback(true, error, cx)))
+                    .when_some(s.cli_error.clone(), |this, error| {
+                        this.child(Self::feedback(true, error, cx))
+                            .when_some(self.notice.clone(), |this, (error, message)| {
+                                this.child(Self::feedback(error, message, cx))
+                            })
+                    })
                     .when(self.loaded && !active && s.cli_error.is_none(), |this| this.child(self.setup_card(window, cx)))
                     .child(
                         div().h_flex().items_center().gap_5().p_5().rounded_xl().border_1().border_color(border)
@@ -605,9 +610,10 @@ impl Render for Dashboard {
                                 .child(Button::new("charging-guide").ghost().icon(IconName::ExternalLink).label("Charging & setup guide")
                                     .on_click(|_, _, cx| cx.open_url("https://github.com/kralonur/hp-charge-limit-rs/blob/main/docs/how-it-works.md"))))
                     )
-                    .when(self.loaded && (matches!(s.service_state, ServiceStatus::Running | ServiceStatus::Stopped)
-                        || self.tool_report.as_ref().is_some_and(|(action, _, _)| *action == Action::Uninstall)),
-                        |this| this.child(self.service_tools(cx)))
+                    .when(self.loaded && self.show_service_tools(), |this| this.child(self.service_tools(cx)))
+                    .when_some(self.detached_tool_report(), |this, (error, message)| {
+                        this.child(Self::feedback(error, message, cx))
+                    })
                     .when(self.loaded && s.cli_error.is_none(), |this| this.child(self.diagnostic_tools(window, cx)))
                     .when_some(s.last_off.clone(), |this, last| {
                         this.child(div().text_sm().text_color(muted).child(format!("Last shutdown · {last}")))
@@ -871,6 +877,35 @@ mod tests {
         );
         assert!(view.can_run_tool(Action::SetMode(Mode::Auto)));
         assert!(matches!(view.tool_report, Some((Action::Stop, false, _))));
+    }
+
+    #[test]
+    fn tool_feedback_survives_an_unavailable_card_without_duplicating_notices() {
+        use super::{Action, ServiceStatus};
+        let mut view = view();
+        for action in [Action::Stop, Action::Logs, Action::Diagnose] {
+            let raw = "diagnostic: %{code} — 0xBE";
+            view.finish_action(
+                action,
+                Err(raw.into()),
+                Snapshot {
+                    service_state: ServiceStatus::Unavailable("CLI unavailable".into()),
+                    cli_error: Some("CLI not found".into()),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(view.notice.is_some(), action == Action::Diagnose);
+            assert_eq!(
+                view.notice.clone().or_else(|| view.detached_tool_report()),
+                Some((true, raw.into()))
+            );
+            assert_ne!(view.notice.is_some(), view.detached_tool_report().is_some());
+            view.update_snapshot(Snapshot {
+                service_state: ServiceStatus::Running,
+                ..Default::default()
+            });
+            assert!(view.detached_tool_report().is_none());
+        }
     }
 
     #[test]

@@ -136,6 +136,32 @@ impl Dashboard {
             .on_click(cx.listener(move |view, _, _, cx| view.run_action(action, cx)))
     }
 
+    // A command can make its own card disappear, or the follow-up read can fail.
+    pub(super) fn detached_tool_report(&self) -> Option<(bool, String)> {
+        let (action, error, message) = self.tool_report.as_ref()?;
+        let has_card = if is_service_tool(*action) {
+            self.show_service_tools()
+        } else {
+            self.snapshot.cli_error.is_none()
+        };
+        if has_card
+            || self
+                .notice
+                .as_ref()
+                .is_some_and(|(e, m)| e == error && m == message)
+        {
+            return None;
+        }
+        Some((*error, message.clone()))
+    }
+
+    pub(super) fn show_service_tools(&self) -> bool {
+        matches!(
+            self.snapshot.service_state,
+            ServiceStatus::Running | ServiceStatus::Stopped
+        )
+    }
+
     pub(super) fn service_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let status = &self.snapshot.service_state;
         let card = div()
