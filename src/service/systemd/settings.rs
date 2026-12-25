@@ -14,8 +14,7 @@ fn shipped_unit(text: &str) -> bool {
 
 /// Only manage the shipped unit. Other units or drop-ins may override the
 /// environment file or pass CLI options that take precedence over it.
-pub(super) fn check_unit() -> Result<String> {
-    let unit = service_show()?;
+pub(super) fn check_unit(unit: &str) -> Result<&str> {
     let property = |key| unit.lines().find_map(|line| line.strip_prefix(key));
     let fragment = property("FragmentPath=").filter(|path| UNIT_SOURCES.contains(path));
     ensure!(
@@ -26,7 +25,7 @@ pub(super) fn check_unit() -> Result<String> {
                 .is_some_and(|path| fs::read_to_string(path).is_ok_and(|text| shipped_unit(&text))),
         "Dashboard editing requires the shipped systemd unit, loaded and without drop-ins."
     );
-    Ok(fragment.unwrap().to_owned())
+    Ok(fragment.unwrap())
 }
 
 fn read_config(path: &Path) -> Result<Option<(String, u32)>> {
@@ -176,13 +175,14 @@ fn replace_config(path: &Path, text: &str, mode: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn charge_settings(installed: bool) -> Result<ChargeSettings> {
-    if installed {
-        check_unit()?;
+/// `unit` holds the installed service's properties, None if there is none.
+pub(super) fn charge_settings(unit: Option<&str>) -> Result<ChargeSettings> {
+    if let Some(unit) = unit {
+        check_unit(unit)?;
     }
     let config = read_config(Path::new(CONFIG_PATH))?;
     ensure!(
-        installed || config.is_none(),
+        unit.is_some() || config.is_none(),
         "The existing settings file will be kept. You can edit it here after installing the service."
     );
     parse_settings(config.as_ref().map_or("", |(text, _)| text))
@@ -192,7 +192,7 @@ pub fn configure(settings: ChargeSettings) -> Result<()> {
     settings.validate()?;
     require_root()?;
     let _lock = setup_lock()?;
-    check_unit()?;
+    check_unit(&service_show()?)?;
     let state = run_systemctl(&["show", "--property=ActiveState", "--value", SERVICE])?;
     ensure!(
         matches!(state.as_str(), "active" | "inactive" | "failed"),

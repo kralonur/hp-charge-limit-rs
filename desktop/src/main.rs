@@ -18,8 +18,7 @@ use hp_charge_limit_desktop::{
 };
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// Poll state instead of subscribing to platform events; this keeps the tray
@@ -43,7 +42,9 @@ pub(crate) trait TrayUi: Send + Sync {
 pub(crate) struct Controller {
     core: Mutex<Core>,
     ui: Mutex<Option<Arc<dyn TrayUi>>>,
-    running: AtomicBool,
+    running: Mutex<bool>,
+    /// Signalled when `running` is cleared, so nothing has to poll for it.
+    quit: Condvar,
 }
 
 impl Controller {
@@ -51,7 +52,8 @@ impl Controller {
         Arc::new(Self {
             core: Mutex::new(Core::new()),
             ui: Mutex::new(None),
-            running: AtomicBool::new(true),
+            running: Mutex::new(true),
+            quit: Condvar::new(),
         })
     }
 
@@ -64,7 +66,24 @@ impl Controller {
     }
 
     pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        *self.running.lock().unwrap()
+    }
+
+    /// Sleeps for `duration`, or less if the tray quits; false once it did.
+    fn sleep_while_running(&self, duration: Duration) -> bool {
+        let running = self.running.lock().unwrap();
+        *self
+            .quit
+            .wait_timeout_while(running, duration, |running| *running)
+            .unwrap()
+            .0
+    }
+
+    /// Blocks until [`Self::request_quit`].
+    #[cfg(target_os = "linux")]
+    pub fn wait_for_quit(&self) {
+        let running = self.running.lock().unwrap();
+        drop(self.quit.wait_while(running, |running| *running).unwrap());
     }
 
     fn notify(&self) {
@@ -74,20 +93,29 @@ impl Controller {
         }
     }
 
-    /// Re-read state and redraw without holding the menu lock during CLI I/O.
+    /// Re-read state without holding the menu lock during CLI I/O, and redraw
+    /// if it changed.
     pub fn refresh(&self) {
         if !self.is_running() {
             return;
         }
         let tray = tray_state();
-        let autostart = autostart_enabled();
-        {
+        self.update(tray, autostart_enabled());
+    }
+
+    /// Most polls find nothing new; those must not rebuild the icon and menu.
+    fn update(&self, tray: TrayState, autostart: bool) {
+        let changed = {
             let mut core = self.core.lock().unwrap();
+            let changed = core.tray != tray || core.autostart != autostart;
             core.tray = tray;
             core.autostart = autostart;
             core.dashboard.reap();
+            changed
+        };
+        if changed {
+            self.notify();
         }
-        self.notify();
     }
 
     /// Launch the dashboard, or report that it is already open. This is the
@@ -150,7 +178,8 @@ impl Controller {
 
     /// Ask the platform loop to stop; safe from a tray callback.
     pub fn request_quit(&self) {
-        self.running.store(false, Ordering::SeqCst);
+        *self.running.lock().unwrap() = false;
+        self.quit.notify_all();
         self.core.lock().unwrap().dashboard.reap();
     }
 
@@ -166,9 +195,11 @@ impl Controller {
     pub fn spawn_refresh_loop(self: &Arc<Self>) {
         let controller = Arc::clone(self);
         std::thread::spawn(move || {
-            while controller.is_running() {
+            loop {
                 controller.refresh();
-                std::thread::sleep(REFRESH_INTERVAL);
+                if !controller.sleep_while_running(REFRESH_INTERVAL) {
+                    break;
+                }
             }
         });
     }
@@ -495,6 +526,50 @@ mod tests {
             command.args(["/C", "exit", "0"]);
             command
         }
+    }
+
+    #[test]
+    fn only_changed_state_redraws_the_tray() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct Counter(AtomicUsize);
+        impl TrayUi for Counter {
+            fn refresh(&self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+            fn quit(&self) {}
+        }
+
+        let controller = Controller::new();
+        let ui = Arc::new(Counter::default());
+        controller.set_ui(ui.clone());
+        let state = |capacity| TrayState {
+            capacity: Some(capacity),
+            bypass: false,
+            service: ServiceStatus::Running,
+        };
+        for (capacity, autostart, redraws) in [
+            (50, false, 1),
+            (50, false, 1),
+            (51, false, 2),
+            (51, true, 3),
+        ] {
+            controller.update(state(capacity), autostart);
+            assert_eq!(ui.0.load(Ordering::Relaxed), redraws);
+        }
+    }
+
+    #[test]
+    fn quitting_interrupts_the_wait_between_refreshes() {
+        let controller = Controller::new();
+        assert!(controller.sleep_while_running(Duration::from_millis(1)));
+        let waiting = Arc::clone(&controller);
+        let waiter =
+            std::thread::spawn(move || waiting.sleep_while_running(Duration::from_secs(60)));
+        controller.request_quit();
+        assert!(!waiter.join().unwrap());
+        assert!(!controller.is_running());
     }
 
     #[test]

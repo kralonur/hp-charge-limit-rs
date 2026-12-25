@@ -18,7 +18,8 @@ const ENERGY_RESOLUTION: Energy = Energy::from_mwh(10);
 
 /// Desktop polling is unprivileged and never attempts firmware readback.
 pub(crate) fn write_json(brief: bool) -> Result<()> {
-    let (service, pid) = service::desktop_status();
+    let unit = service::Unit::query();
+    let (service, pid) = unit.status();
     let installed = matches!(service, ServiceStatus::Running | ServiceStatus::Stopped);
     let battery = if brief {
         let (capacity, on_ac) = power::brief_reading();
@@ -51,11 +52,13 @@ pub(crate) fn write_json(brief: bool) -> Result<()> {
         api_version: API_VERSION,
         battery,
         bypass: bypass::enabled(),
-        settings: (!brief && (installed || service == ServiceStatus::Missing))
-            .then(|| service::charge_settings(installed).map_err(|error| format!("{error:#}"))),
+        settings: (!brief && (installed || service == ServiceStatus::Missing)).then(|| {
+            unit.charge_settings(installed)
+                .map_err(|error| format!("{error:#}"))
+        }),
         startup: (!brief && installed)
-            .then(|| service::startup_enabled().map_err(|error| format!("{error:#}"))),
-        removable: !brief && installed && service::can_uninstall(),
+            .then(|| unit.startup_enabled().map_err(|error| format!("{error:#}"))),
+        removable: !brief && installed && unit.can_uninstall(),
         last_off: (!brief).then(offstate::last).flatten(),
         applied_bypass: schedule.as_ref().and_then(|s| s.applied_bypass),
         next_check_unix_ms: schedule.map(|s| s.deadline),

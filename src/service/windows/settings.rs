@@ -57,7 +57,7 @@ fn query_command(service: &Service) -> Result<String> {
         .map_err(|_| anyhow::anyhow!("The Windows service command is not valid Unicode"))
 }
 
-pub fn charge_settings(installed: bool) -> Result<ChargeSettings> {
+pub(super) fn charge_settings(installed: bool) -> Result<ChargeSettings> {
     if !installed {
         return Ok(ChargeSettings::default());
     }

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod settings;
-pub use settings::{charge_settings, configure};
+pub use settings::configure;
 
 pub const SERVICE: &str = "hp-charge-limit-rs.service";
 
@@ -82,23 +82,42 @@ pub fn service_state() -> String {
     systemctl(&["is-active", SERVICE]).unwrap_or_else(|| "?".into())
 }
 
-pub(crate) fn desktop_status() -> (ServiceStatus, Option<u32>) {
-    match Command::new(SYSTEMCTL)
-        .args([
+/// One `systemctl show` answer, for the desktop status. The dashboard polls
+/// it, so everything about the service comes from a single query. Empty if
+/// systemd could not be queried.
+pub(crate) struct Unit(String);
+
+impl Unit {
+    pub fn query() -> Self {
+        let properties = run_systemctl(&[
             "show",
             "--no-pager",
-            "--property=LoadState,ActiveState,SubState,MainPID",
+            "--property=LoadState,ActiveState,SubState,MainPID,UnitFileState,FragmentPath,DropInPaths,NeedDaemonReload",
             SERVICE,
-        ])
-        .output()
-    {
-        Ok(output) if !output.stdout.is_empty() => {
-            parse_systemd_status(&String::from_utf8_lossy(&output.stdout))
+        ]);
+        Self(properties.unwrap_or_default())
+    }
+
+    pub fn status(&self) -> (ServiceStatus, Option<u32>) {
+        if self.0.is_empty() {
+            return (
+                ServiceStatus::Unavailable("Could not query systemd".into()),
+                None,
+            );
         }
-        _ => (
-            ServiceStatus::Unavailable("Could not query systemd".into()),
-            None,
-        ),
+        parse_systemd_status(&self.0)
+    }
+
+    pub fn charge_settings(&self, installed: bool) -> Result<ChargeSettings> {
+        settings::charge_settings(installed.then_some(self.0.as_str()))
+    }
+
+    pub fn startup_enabled(&self) -> Result<bool> {
+        startup_enabled(&self.0)
+    }
+
+    pub fn can_uninstall(&self) -> bool {
+        can_uninstall(&self.0)
     }
 }
 
@@ -183,8 +202,7 @@ fn stop_checked(mut systemctl: impl FnMut(&[&str]) -> Result<String>) -> Result<
     Ok(())
 }
 
-pub fn startup_enabled() -> Result<bool> {
-    let unit = service_show()?;
+fn startup_enabled(unit: &str) -> Result<bool> {
     match unit
         .lines()
         .find_map(|line| line.strip_prefix("UnitFileState="))
@@ -198,7 +216,7 @@ pub fn startup_enabled() -> Result<bool> {
 pub fn set_startup(enabled: bool) -> Result<()> {
     require_root()?;
     let _lock = setup_lock()?;
-    startup_enabled()?;
+    startup_enabled(&service_show()?)?;
     run_systemctl(&[if enabled { "enable" } else { "disable" }, SERVICE]).map(drop)
 }
 
@@ -253,8 +271,8 @@ pub fn load_driver() -> Result<()> {
     Ok(())
 }
 
-pub fn can_uninstall() -> bool {
-    settings::check_unit().is_ok_and(|path| path == UNIT_PATH)
+fn can_uninstall(unit: &str) -> bool {
+    settings::check_unit(unit).is_ok_and(|path| path == UNIT_PATH)
         && fs::symlink_metadata(UNIT_PATH).is_ok_and(|metadata| metadata.is_file())
 }
 
@@ -262,7 +280,7 @@ pub fn uninstall() -> Result<()> {
     require_root()?;
     let _lock = setup_lock()?;
     ensure!(
-        can_uninstall(),
+        can_uninstall(&service_show()?),
         "Only the standard service installed in /etc by the app can be removed here. For a packaged unit, use your package manager."
     );
     uninstall_unit(Path::new(UNIT_PATH), run_systemctl)?;
@@ -669,6 +687,32 @@ mod tests {
             parse_systemd_status("LoadState=loaded\nActiveState=inactive\nMainPID=123"),
             (ServiceStatus::Stopped, None)
         );
+    }
+
+    #[test]
+    fn one_query_answers_status_and_startup() {
+        let unit = |properties: &str| Unit(properties.into());
+        let running = "LoadState=loaded\nActiveState=active\nMainPID=7\nUnitFileState=";
+        let enabled = unit(&format!("{running}enabled"));
+        assert_eq!(enabled.status(), (ServiceStatus::Running, Some(7)));
+        assert!(enabled.startup_enabled().unwrap());
+        assert!(
+            !unit(&format!("{running}disabled"))
+                .startup_enabled()
+                .unwrap()
+        );
+        assert!(unit(&format!("{running}static")).startup_enabled().is_err());
+        // not the shipped unit: neither editable nor removable
+        assert!(enabled.charge_settings(true).is_err());
+        assert!(!enabled.can_uninstall());
+
+        let failed = unit("");
+        assert!(matches!(
+            failed.status(),
+            (ServiceStatus::Unavailable(_), None)
+        ));
+        assert!(failed.startup_enabled().is_err());
+        assert!(!failed.can_uninstall());
     }
 
     #[test]

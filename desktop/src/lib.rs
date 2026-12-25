@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 #[cfg(windows)]
 mod platform_windows;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TrayState {
     pub capacity: Option<u8>,
     pub bypass: bool,
