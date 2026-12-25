@@ -1,18 +1,15 @@
-use super::{Action, sibling};
+use super::{Action, t};
 use std::mem::size_of;
 use std::path::Path;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
-};
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, w};
+use windows_registry::{CURRENT_USER, Type, Value};
 
 pub fn perform(cli: &Path, action: Action) -> Result<String, String> {
     // ShellExecute can use COM. If the worker already joined an MTA, that
@@ -93,68 +90,69 @@ impl Drop for Process {
     }
 }
 
-const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const VALUE: PCWSTR = w!("HpChargeLimitTray");
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const VALUE: &str = "HpChargeLimitTray";
 
-pub fn autostart_enabled() -> bool {
-    let mut key = HKEY::default();
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_QUERY_VALUE, &mut key) }
-        .is_err()
-    {
-        return false;
-    }
-    let result = unsafe { RegQueryValueExW(key, VALUE, None, None, None, None) }.is_ok();
-    unsafe {
-        let _ = RegCloseKey(key);
-    }
-    result
+fn tray_command(tray: &Path) -> Result<String, String> {
+    let path = tray.to_str().ok_or_else(|| t!("tray.invalid_path"))?;
+    Ok(format!("\"{path}\""))
 }
 
-pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    let executable = if enabled {
-        let tray = sibling("hp-charge-limit-tray")?;
-        if !tray.is_file() {
-            return Err("Install the optional tray beside the dashboard first.".into());
-        }
-        Some(
-            format!("\"{}\"", tray.display())
-                .encode_utf16()
-                .chain(Some(0))
-                .collect::<Vec<_>>(),
-        )
-    } else {
-        None
+// Both Windows installers leave another installation's Run value alone.
+fn owns_autostart(value: Value, expected: &str) -> bool {
+    value.ty() == Type::String
+        && String::try_from(value).is_ok_and(|command| command.eq_ignore_ascii_case(expected))
+}
+
+pub fn autostart_enabled(tray: &Path) -> bool {
+    let Ok(command) = tray_command(tray) else {
+        return false;
     };
-    let mut key = HKEY::default();
-    unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            RUN_KEY,
-            None,
-            PCWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut key,
-            None,
-        )
-    }
-    .ok()
-    .map_err(|error| error.to_string())?;
-    let result = if let Some(value) = executable {
-        let bytes =
-            unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), value.len() * 2) };
-        unsafe { RegSetValueExW(key, VALUE, None, REG_SZ, Some(bytes)) }.ok()
-    } else {
-        let code = unsafe { RegDeleteValueW(key, VALUE) };
-        if code == ERROR_FILE_NOT_FOUND {
-            Ok(())
-        } else {
-            code.ok()
+    CURRENT_USER
+        .open(RUN_KEY)
+        .and_then(|key| key.get_value(VALUE))
+        .is_ok_and(|value| owns_autostart(value, &command))
+}
+
+pub fn set_autostart(tray: &Path, enabled: bool) -> Result<(), String> {
+    let command = tray_command(tray)?;
+    let key = CURRENT_USER.create(RUN_KEY).map_err(|e| e.to_string())?;
+    match key.get_value(VALUE) {
+        Ok(value) => {
+            if !owns_autostart(value, &command) {
+                return Err(t!("tray.autostart_conflict"));
+            }
+            if !enabled {
+                key.remove_value(VALUE).map_err(|e| e.to_string())?;
+            }
         }
-    };
-    unsafe {
-        let _ = RegCloseKey(key);
+        Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {
+            if enabled {
+                key.set_string(VALUE, command).map_err(|e| e.to_string())?;
+            }
+        }
+        Err(e) => return Err(e.to_string()),
     }
-    result.map_err(|error| error.to_string())
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_quoted_sibling_tray_owns_login_startup() {
+        let tray = Path::new(r"C:\Program Files\HP\hp-charge-limit-tray.exe");
+        let expected = tray_command(tray).unwrap();
+        let same = r#""C:\Program Files\HP\HP-Charge-Limit-Tray.exe""#;
+        assert!(owns_autostart(Value::from(same), &expected));
+        for other in [
+            r#""C:\Other\hp-charge-limit-tray.exe""#,
+            r#""C:\Program Files\HP\hp-charge-limit-tray.exe" --custom"#,
+            tray.to_str().unwrap(),
+        ] {
+            assert!(!owns_autostart(Value::from(other), &expected));
+        }
+        assert!(!owns_autostart(Value::from(1u32), &expected));
+    }
 }

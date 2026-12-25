@@ -239,50 +239,73 @@ fn autostart_path() -> Result<PathBuf, String> {
 }
 
 pub fn autostart_enabled() -> bool {
+    let Ok(tray) = sibling("hp-charge-limit-tray") else {
+        return false;
+    };
     #[cfg(target_os = "linux")]
     {
         autostart_path()
-            .ok()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .is_some_and(|entry| !entry.lines().any(|line| line == "Hidden=true"))
+            .and_then(|path| read_autostart(&path, &autostart_exec(&tray)?))
+            .unwrap_or(false)
     }
     #[cfg(windows)]
     {
-        platform_windows::autostart_enabled()
+        platform_windows::autostart_enabled(&tray)
     }
 }
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    let tray = sibling("hp-charge-limit-tray")?;
+    if enabled && !tray.is_file() {
+        return Err(t!("tray.install_first"));
+    }
     #[cfg(target_os = "linux")]
     {
-        let path = autostart_path()?;
-        if enabled {
-            let tray = sibling("hp-charge-limit-tray")?;
-            if !tray.is_file() {
-                return Err("Install the optional tray beside the dashboard first.".into());
-            }
-            let entry = autostart_entry(&tray)?;
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| error.to_string())?;
-            std::fs::write(path, entry).map_err(|error| error.to_string())
-        } else {
-            match std::fs::remove_file(path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(error.to_string()),
-            }
-        }
+        write_autostart(&autostart_path()?, &autostart_exec(&tray)?, enabled)
     }
     #[cfg(windows)]
     {
-        platform_windows::set_autostart(enabled)
+        platform_windows::set_autostart(&tray, enabled)
     }
 }
 
 #[cfg(target_os = "linux")]
-fn autostart_entry(tray: &Path) -> Result<String, String> {
-    let path = tray.to_str().ok_or("Tray path is not valid UTF-8")?;
+fn read_autostart(path: &Path, exec: &str) -> Result<bool, String> {
+    let entry = match std::fs::read_to_string(path) {
+        Ok(entry) => entry,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.to_string()),
+    };
+    if entry.lines().find(|line| line.starts_with("Exec=")) != Some(exec) {
+        return Err(t!("tray.autostart_conflict"));
+    }
+    Ok(!entry.lines().any(|line| line == "Hidden=true"))
+}
+
+#[cfg(target_os = "linux")]
+fn write_autostart(path: &Path, exec: &str, enabled: bool) -> Result<(), String> {
+    // Check ownership again at write time, not just when the menu was drawn.
+    read_autostart(path, exec)?;
+    if enabled {
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=HP Charge Limit Tray\n{exec}\nTerminal=false\nComment=Optional charge-limit controls; the service runs independently\n"
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| error.to_string())?;
+        std::fs::write(path, entry).map_err(|error| error.to_string())
+    } else {
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn autostart_exec(tray: &Path) -> Result<String, String> {
+    let path = tray.to_str().ok_or_else(|| t!("tray.invalid_path"))?;
     if path.contains(['\n', '\r']) {
-        return Err("Tray path cannot contain newlines".into());
+        return Err(t!("tray.newline"));
     }
     // Desktop Entry string escaping is applied before Exec argument unquoting.
     let quoted = path
@@ -291,9 +314,7 @@ fn autostart_entry(tray: &Path) -> Result<String, String> {
         .replace('`', r"\\`")
         .replace('$', r"\\$")
         .replace('%', "%%");
-    Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=HP Charge Limit Tray\nExec=\"{quoted}\"\nTerminal=false\nComment=Optional charge-limit controls; the service runs independently\n"
-    ))
+    Ok(format!("Exec=\"{quoted}\""))
 }
 
 #[cfg(test)]
@@ -425,10 +446,32 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn autostart_quotes_paths_and_cannot_inject_another_entry() {
-        let entry = autostart_entry(Path::new("/home/me/My Apps/tray%file")).unwrap();
-        assert!(entry.contains("Exec=\"/home/me/My Apps/tray%%file\"\n"));
-        let entry = autostart_entry(Path::new(r#"/tmp/a"$`\b"#)).unwrap();
-        assert!(entry.contains(r#"Exec="/tmp/a\\"\\$\\`\\\\b""#));
-        assert!(autostart_entry(Path::new("/tmp/tray\nHidden=true")).is_err());
+        let exec = autostart_exec(Path::new("/home/me/My Apps/tray%file")).unwrap();
+        assert_eq!(exec, "Exec=\"/home/me/My Apps/tray%%file\"");
+        let exec = autostart_exec(Path::new(r#"/tmp/a"$`\b"#)).unwrap();
+        assert_eq!(exec, r#"Exec="/tmp/a\\"\\$\\`\\\\b""#);
+        assert!(autostart_exec(Path::new("/tmp/tray\nHidden=true")).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_startup_leaves_other_installations_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("autostart/tray.desktop");
+        let ours = autostart_exec(Path::new("/apps/my tray")).unwrap();
+        let other = autostart_exec(Path::new("/other/tray")).unwrap();
+        assert!(!read_autostart(&path, &ours).unwrap());
+        write_autostart(&path, &ours, true).unwrap();
+        assert!(read_autostart(&path, &ours).unwrap());
+        let original = std::fs::read_to_string(&path).unwrap();
+        assert!(read_autostart(&path, &other).is_err());
+        for enabled in [false, true] {
+            assert!(write_autostart(&path, &other, enabled).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        std::fs::write(&path, format!("{original}Hidden=true\n")).unwrap();
+        assert!(!read_autostart(&path, &ours).unwrap());
+        write_autostart(&path, &ours, false).unwrap();
+        assert!(!path.exists());
     }
 }
