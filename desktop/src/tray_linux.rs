@@ -1,6 +1,7 @@
 //! Linux tray via ksni's blocking StatusNotifierItem API; no GTK or GPUI.
 
 use crate::{Controller, RgbaIcon, TRAY_TITLE, TrayUi, battery_icon};
+use hp_charge_limit_desktop::t;
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 use ksni::{Category, Icon, Status, ToolTip, Tray};
@@ -126,7 +127,7 @@ impl Tray for LinuxTray {
             }),
             MenuItem::Separator,
             MenuItem::Standard(StandardItem {
-                label: "Open dashboard".into(),
+                label: t!("tray.open"),
                 activate: Box::new(move |_| {
                     let controller = Arc::clone(&open);
                     // Never call back into ksni from its own callback thread.
@@ -135,7 +136,7 @@ impl Tray for LinuxTray {
                 ..Default::default()
             }),
             MenuItem::Standard(StandardItem {
-                label: snapshot.bypass_label().into(),
+                label: snapshot.bypass_label(),
                 enabled: snapshot.can_toggle_bypass(),
                 activate: Box::new(move |_| {
                     let controller = Arc::clone(&bypass);
@@ -145,7 +146,7 @@ impl Tray for LinuxTray {
             }),
             MenuItem::Separator,
             MenuItem::Checkmark(CheckmarkItem {
-                label: "Start tray at login".into(),
+                label: t!("tray.autostart"),
                 checked: snapshot.autostart,
                 activate: Box::new(move |_| {
                     let controller = Arc::clone(&autostart);
@@ -155,7 +156,7 @@ impl Tray for LinuxTray {
             }),
             MenuItem::Separator,
             MenuItem::Standard(StandardItem {
-                label: "Quit tray".into(),
+                label: t!("tray.quit"),
                 activate: Box::new(move |_| quit.request_quit()),
                 ..Default::default()
             }),

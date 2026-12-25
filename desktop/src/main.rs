@@ -14,7 +14,8 @@ mod tray_linux;
 mod tray_windows;
 
 use hp_charge_limit_desktop::{
-    Action, ServiceStatus, TrayState, autostart_enabled, perform, set_autostart, tray_state,
+    Action, ServiceStatus, TrayState, autostart_enabled, i18n, perform, set_autostart, t,
+    tray_state,
 };
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -26,8 +27,6 @@ use std::time::Duration;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const DASHBOARD_BINARY: &str = "hp-charge-limit-gui";
 const TRAY_TITLE: &str = "HP charge limit";
-const AUTHENTICATING: &str = "Authenticating…";
-const DASHBOARD_ALREADY_OPEN: &str = "Dashboard already open — switch to it from the taskbar";
 
 /// The platform tray implementation (ksni on Linux, Win32 on Windows).
 pub(crate) trait TrayUi: Send + Sync {
@@ -99,15 +98,16 @@ impl Controller {
         if !self.is_running() {
             return;
         }
+        let language_changed = i18n::reload();
         let tray = tray_state();
-        self.update(tray, autostart_enabled());
+        self.update(tray, autostart_enabled(), language_changed);
     }
 
     /// Most polls find nothing new; those must not rebuild the icon and menu.
-    fn update(&self, tray: TrayState, autostart: bool) {
+    fn update(&self, tray: TrayState, autostart: bool, language_changed: bool) {
         let changed = {
             let mut core = self.core.lock().unwrap();
-            let changed = core.tray != tray || core.autostart != autostart;
+            let changed = language_changed || core.tray != tray || core.autostart != autostart;
             core.tray = tray;
             core.autostart = autostart;
             core.dashboard.reap();
@@ -133,7 +133,7 @@ impl Controller {
                 return;
             }
             core.busy = true;
-            core.notice = Some(AUTHENTICATING.into());
+            core.notice = Some(Notice::Authenticating);
             !core.tray.bypass
         };
         self.notify();
@@ -145,10 +145,9 @@ impl Controller {
             let mut core = controller.core.lock().unwrap();
             core.busy = false;
             core.notice = Some(match result {
-                Ok(message) if !message.trim().is_empty() => message,
-                Ok(_) if enabled => "Full charge requested".into(),
-                Ok(_) => "Charge limiting requested".into(),
-                Err(error) => error,
+                // Windows returns a desktop confirmation, not raw CLI output.
+                Ok(message) if cfg!(windows) || message.trim().is_empty() => Notice::BypassSaved,
+                Ok(message) | Err(message) => Notice::Text(message),
             });
             core.tray = tray;
             core.dashboard.reap();
@@ -167,9 +166,8 @@ impl Controller {
             let mut core = controller.core.lock().unwrap();
             core.autostart = autostart;
             core.notice = Some(match result {
-                Ok(()) if enabled => "Tray will start at login".into(),
-                Ok(()) => "Tray will no longer start at login".into(),
-                Err(error) => error,
+                Ok(()) => Notice::Autostart(enabled),
+                Err(error) => Notice::Text(error),
             });
             drop(core);
             controller.notify();
@@ -205,12 +203,34 @@ impl Controller {
     }
 }
 
+/// Translate tray messages on each snapshot, keeping CLI output and errors verbatim.
+enum Notice {
+    Authenticating,
+    BypassSaved,
+    Autostart(bool),
+    AlreadyOpen,
+    Text(String),
+}
+
+impl Notice {
+    fn render(&self) -> String {
+        match self {
+            Self::Authenticating => t!("action.authenticating"),
+            Self::BypassSaved => t!("charge.saved"),
+            Self::Autostart(true) => t!("tray.autostart_on"),
+            Self::Autostart(false) => t!("tray.autostart_off"),
+            Self::AlreadyOpen => t!("tray.already_open"),
+            Self::Text(text) => text.clone(),
+        }
+    }
+}
+
 struct Core {
     dashboard: Dashboard,
     tray: TrayState,
     autostart: bool,
     /// Last error or confirmation shown in the tray menu.
-    notice: Option<String>,
+    notice: Option<Notice>,
     busy: bool,
 }
 
@@ -221,7 +241,7 @@ impl Core {
             tray: TrayState {
                 capacity: None,
                 bypass: false,
-                service: ServiceStatus::Unavailable("Reading CLI status…".into()),
+                service: ServiceStatus::Unavailable(t!("tray.reading")),
             },
             autostart: autostart_enabled(),
             notice: None,
@@ -237,17 +257,17 @@ impl Core {
 
     fn open_dashboard(&mut self) {
         if self.dashboard.is_running() {
-            self.notice = Some(DASHBOARD_ALREADY_OPEN.into());
+            self.notice = Some(Notice::AlreadyOpen);
             return;
         }
-        self.notice = self.dashboard.open().err();
+        self.notice = self.dashboard.open().err().map(Notice::Text);
     }
 
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             tray: self.tray.clone(),
             autostart: self.autostart,
-            notice: self.notice.clone(),
+            notice: self.notice.as_ref().map(Notice::render),
             busy: self.busy,
         }
     }
@@ -267,11 +287,11 @@ impl Snapshot {
         !self.busy && self.tray.service == ServiceStatus::Running
     }
 
-    pub fn bypass_label(&self) -> &'static str {
+    pub fn bypass_label(&self) -> String {
         if self.tray.bypass {
-            "Resume limiting"
+            t!("action.resume")
         } else {
-            "Charge to full"
+            t!("action.charge_full")
         }
     }
 
@@ -282,20 +302,20 @@ impl Snapshot {
                 let charge = self
                     .tray
                     .capacity
-                    .map_or_else(|| "battery level unknown".to_string(), |c| format!("{c}%"));
+                    .map_or_else(|| t!("tray.no_capacity"), |c| format!("{c}%"));
                 let mode = if self.tray.bypass {
-                    "full charge requested"
+                    t!("tray.full")
                 } else {
-                    "charge limiting requested"
+                    t!("tray.limiting")
                 };
-                format!("Service running · {charge} · {mode}")
+                t!("tray.running", charge = charge, mode = mode)
             }
-            ServiceStatus::Starting => "Service is starting".into(),
-            ServiceStatus::Stopped => "Service stopped — open the dashboard to start it".into(),
+            ServiceStatus::Starting => t!("tray.starting"),
+            ServiceStatus::Stopped => t!("tray.stopped"),
             ServiceStatus::Missing => {
-                "Service not installed — open the dashboard to set it up".into()
+                t!("tray.missing")
             }
-            ServiceStatus::Unavailable(error) => format!("Service status unavailable: {error}"),
+            ServiceStatus::Unavailable(error) => t!("tray.unavailable", error = error),
         }
     }
 
@@ -316,11 +336,15 @@ impl Snapshot {
                 || TRAY_TITLE.to_string(),
                 |capacity| format!("{TRAY_TITLE} — {capacity}%"),
             ),
-            ServiceStatus::Starting => format!("{TRAY_TITLE} — service starting"),
-            ServiceStatus::Stopped => format!("{TRAY_TITLE} — service stopped"),
-            ServiceStatus::Missing => format!("{TRAY_TITLE} — service not installed"),
+            ServiceStatus::Starting => t!("tray.tooltip_starting", title = TRAY_TITLE),
+            ServiceStatus::Stopped => t!("tray.tooltip_stopped", title = TRAY_TITLE),
+            ServiceStatus::Missing => t!("tray.tooltip_missing", title = TRAY_TITLE),
             ServiceStatus::Unavailable(error) => {
-                format!("{TRAY_TITLE} — status unavailable: {error}")
+                t!(
+                    "tray.tooltip_unavailable",
+                    title = TRAY_TITLE,
+                    error = error
+                )
             }
         }
     }
@@ -398,23 +422,18 @@ fn spawn_dashboard() -> Result<Child, String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| format!("Could not start {}: {error}", path.display()))
+        .map_err(|error| t!("tray.launch_error", path = path.display(), error = error))
 }
 
 fn dashboard_path() -> Result<PathBuf, String> {
-    let executable = std::env::current_exe()
-        .map_err(|error| format!("Could not locate the tray executable: {error}"))?;
-    let directory = executable
-        .parent()
-        .ok_or_else(|| "The tray executable has no parent directory".to_string())?;
+    let executable =
+        std::env::current_exe().map_err(|error| t!("tray.location_error", error = error))?;
+    let directory = executable.parent().ok_or_else(|| t!("tray.no_parent"))?;
     let path = sibling_binary(directory, DASHBOARD_BINARY);
     if path.is_file() {
         Ok(path)
     } else {
-        Err(format!(
-            "Dashboard not found at {}. Install hp-charge-limit-gui beside the tray.",
-            path.display()
-        ))
+        Err(t!("tray.no_dashboard", path = path.display()))
     }
 }
 
@@ -483,6 +502,7 @@ pub(crate) fn battery_icon(capacity: Option<u8>, bypass: bool) -> RgbaIcon {
 }
 
 fn main() {
+    i18n::reload();
     let controller = Controller::new();
 
     #[cfg(target_os = "linux")]
@@ -555,9 +575,18 @@ mod tests {
             (51, false, 2),
             (51, true, 3),
         ] {
-            controller.update(state(capacity), autostart);
+            controller.update(state(capacity), autostart, false);
             assert_eq!(ui.0.load(Ordering::Relaxed), redraws);
         }
+        controller.core.lock().unwrap().notice = Some(Notice::BypassSaved);
+        controller.update(state(51), true, true);
+        assert_eq!(ui.0.load(Ordering::Relaxed), 4);
+        assert_eq!(controller.snapshot().notice, Some(t!("charge.saved")));
+
+        let raw = "CLI: %{error}";
+        controller.core.lock().unwrap().notice = Some(Notice::Text(raw.into()));
+        controller.update(state(51), true, true);
+        assert_eq!(controller.snapshot().notice.as_deref(), Some(raw));
     }
 
     #[test]
@@ -628,7 +657,10 @@ mod tests {
 
         core.open_dashboard();
 
-        assert_eq!(core.notice.as_deref(), Some(DASHBOARD_ALREADY_OPEN));
+        assert_eq!(
+            core.snapshot().notice.as_deref(),
+            Some("Dashboard already open — switch to it from the taskbar")
+        );
         core.dashboard.kill();
     }
 
