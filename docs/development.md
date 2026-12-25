@@ -8,6 +8,11 @@ the dependencies built for tests. Pushes to main, manual runs and releases
 build optimized binaries and upload desktop bundles. Only successful builds
 on main save the shared dependency caches.
 
+Linux CI also tests the [translation checker](../desktop/check_translations.py)
+and runs it against all catalogs and both platforms' desktop source files.
+It checks keys, placeholders and named arguments, and reports partial coverage.
+See the [translation guide](translating.md) for local checks and examples.
+
 ## Publishing releases
 
 The release workflow uses current stable Rust and builds static
@@ -66,6 +71,8 @@ removed before rerunning its publishing job.
 | `wmi` | minimal COM/WMI wrapper (Windows) |
 | `acl` | creates/checks the Windows data directory so only SYSTEM and Administrators can change it |
 | `status`, `paths` | status command, system paths |
+| `desktop/locales/en.json` | English source for the dashboard and tray |
+| `desktop/src/i18n.rs`, `desktop/build.rs` | shared translation macro and language preference; rebuilds when embedded catalogs change |
 
 During normal polling, a failed threshold transition keeps the current state
 and is retried on the next AC-powered poll if the threshold condition still
