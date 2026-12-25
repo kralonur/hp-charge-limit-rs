@@ -2,6 +2,7 @@
 //! No winit, tao or GPUI: the tray's hidden window is pumped directly.
 
 use crate::{Controller, Snapshot, TrayUi, battery_icon};
+use hp_charge_limit_desktop::t;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -76,6 +77,8 @@ impl TrayUi for WindowsUi {
 }
 
 struct MenuHandles {
+    open: MenuItem,
+    quit: MenuItem,
     status: MenuItem,
     bypass: MenuItem,
     autostart: CheckMenuItem,
@@ -83,7 +86,7 @@ struct MenuHandles {
 
 fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     let status = MenuItem::with_id("status", snapshot.menu_status(), false, None);
-    let open = MenuItem::with_id(ID_OPEN, "Open dashboard", true, None);
+    let open = MenuItem::with_id(ID_OPEN, t!("tray.open"), true, None);
     let bypass = MenuItem::with_id(
         ID_BYPASS,
         snapshot.bypass_label(),
@@ -92,12 +95,12 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     );
     let autostart = CheckMenuItem::with_id(
         ID_AUTOSTART,
-        "Start tray at login",
+        t!("tray.autostart"),
         true,
         snapshot.autostart,
         None,
     );
-    let quit = MenuItem::with_id(ID_QUIT, "Quit tray", true, None);
+    let quit = MenuItem::with_id(ID_QUIT, t!("tray.quit"), true, None);
     let separator_1 = PredefinedMenuItem::separator();
     let separator_2 = PredefinedMenuItem::separator();
     let separator_3 = PredefinedMenuItem::separator();
@@ -118,6 +121,8 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     Ok((
         menu,
         MenuHandles {
+            open,
+            quit,
             status,
             bypass,
             autostart,
@@ -127,6 +132,9 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
 
 fn update_menu(handles: &MenuHandles, tray: &mut TrayIcon, controller: &Controller) {
     let snapshot = controller.snapshot();
+    handles.open.set_text(t!("tray.open"));
+    handles.quit.set_text(t!("tray.quit"));
+    handles.autostart.set_text(t!("tray.autostart"));
     handles.status.set_text(snapshot.menu_status());
     handles.bypass.set_text(snapshot.bypass_label());
     handles.bypass.set_enabled(snapshot.can_toggle_bypass());
