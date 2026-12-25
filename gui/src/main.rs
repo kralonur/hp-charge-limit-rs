@@ -57,6 +57,8 @@ struct Dashboard {
     setup_consent: bool,
     settings_draft: Option<ChargeSettings>,
     tray_autostart: bool,
+    autostart_result: Option<Result<(), String>>,
+    language_error: Option<String>,
     refresh_task: Option<Task<()>>,
     _poll: Task<()>,
 }
@@ -120,6 +122,8 @@ impl Dashboard {
             setup_consent: false,
             settings_draft: None,
             tray_autostart: false,
+            autostart_result: None,
+            language_error: None,
             refresh_task: None,
             _poll: poll,
         }
@@ -467,7 +471,35 @@ impl Dashboard {
             })
     }
 
-    fn metric(label: &'static str, value: String, cx: &App) -> impl IntoElement {
+    fn language_controls(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let languages = i18n::languages();
+        if languages.len() < 2 {
+            return None;
+        }
+        let selected = languages
+            .iter()
+            .position(|(code, _)| *code == *i18n::locale());
+        Some(
+            div()
+                .v_flex()
+                .gap_2()
+                .child(t!("language.label"))
+                .child(
+                    gpui_kit::component::radio::RadioGroup::vertical("language")
+                        .children(languages.iter().map(|(_, name)| name.clone()))
+                        .selected_index(selected)
+                        .on_change(cx.listener(move |view, index: &usize, _, cx| {
+                            view.language_error = i18n::select(&languages[*index].0).err();
+                            cx.notify();
+                        })),
+                )
+                .when_some(self.language_error.clone(), |this, error| {
+                    this.child(Self::feedback(true, error, cx))
+                }),
+        )
+    }
+
+    fn metric(label: String, value: String, cx: &App) -> impl IntoElement {
         div()
             .v_flex()
             .flex_1()
@@ -524,7 +556,7 @@ impl Dashboard {
             )
     }
 
-    fn detail(label: &'static str, value: String, cx: &App) -> impl IntoElement {
+    fn detail(label: String, value: String, cx: &App) -> impl IntoElement {
         div()
             .h_flex()
             .justify_between()
@@ -581,9 +613,9 @@ impl Render for Dashboard {
                                     .child(div().p_3().flex_shrink_0().rounded_lg().bg(cx.theme().muted).child(Icon::new(IconName::BatteryCharging).size_6().text_color(primary)))
                                     .child(div().v_flex().gap_1().flex_1().min_w_0()
                                         .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("HP Charge Limit"))
-                                        .child(div().text_sm().text_color(muted).child("A little less charge. A longer battery life.")))
+                                        .child(div().text_sm().text_color(muted).child(t!("app.subtitle"))))
                             )
-                            .child(Button::new("refresh").ghost().flex_shrink_0().icon(IconName::RefreshCw).label("Refresh")
+                            .child(Button::new("refresh").ghost().flex_shrink_0().icon(IconName::RefreshCw).label(t!("action.refresh"))
                                 .disabled(self.applying.is_some())
                                 .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))))
                     )
@@ -606,17 +638,17 @@ impl Render for Dashboard {
                                         .child(div().text_3xl().font_weight(FontWeight::SEMIBOLD).child(charge)))
                                     .child(div().h_flex().gap_2().text_sm().text_color(muted)
                                         .child(Icon::new(if s.on_ac { IconName::PlugZap } else { IconName::Battery }).size_4())
-                                        .child(if !self.loaded { "Reading power source" } else if s.cli_error.is_some() { "Power source unavailable" } else if s.on_ac { "Plugged in" } else { "On battery" }))
+                                        .child(if !self.loaded { t!("power.reading") } else if s.cli_error.is_some() { t!("power.unavailable") } else if s.on_ac { t!("power.ac") } else { t!("power.battery") }))
                             )
                             .child(
                                 div().v_flex().flex_1().min_w_0().justify_center().gap_3()
                                     .when(compact, |this| this.flex_none().w_full())
-                                    .child(div().text_sm().text_color(muted).child("Battery status · reported by your system"))
-                                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(if self.loaded { s.status.clone() } else { "Reading battery…".into() }))
-                                    .child(div().text_xs().text_color(muted).whitespace_normal().child(if !self.loaded { "Reading battery information…".into() } else if s.pack.is_empty() { "Battery model unavailable".into() } else { s.pack.clone() }))
+                                    .child(div().text_sm().text_color(muted).child(t!("battery.reported")))
+                                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(if self.loaded { s.battery_label() } else { t!("battery.reading") }))
+                                    .child(div().text_xs().text_color(muted).whitespace_normal().child(if !self.loaded { t!("battery.loading") } else if s.pack.is_empty() { t!("battery.no_model") } else { s.pack.clone() }))
                                     .child(div().h_flex().gap_3()
-                                        .child(Self::metric("Health", if self.loaded { s.health.clone() } else { "—".into() }, cx))
-                                        .child(Self::metric("Cycles", if self.loaded { s.cycles.clone() } else { "—".into() }, cx)))
+                                        .child(Self::metric(t!("battery.health"), if self.loaded { s.health.clone() } else { "—".into() }, cx))
+                                        .child(Self::metric(t!("battery.cycles"), if self.loaded { s.cycles.clone() } else { "—".into() }, cx)))
                             )
                     )
                     .when(!self.loaded || active, |this| this.child(
@@ -635,7 +667,7 @@ impl Render for Dashboard {
                                 .child(Button::new("bypass").primary().min_w(px(164.)).flex_shrink_0()
                                     .loading(toggling || !self.loaded)
                                     .icon(if s.bypass { IconName::ShieldCheck } else { IconName::BatteryFull })
-                                    .label(if !self.loaded { "Reading service…" } else if toggling { "Authorizing…" } else if s.bypass { "Resume limiting" } else { "Charge to full" })
+                                    .label(if !self.loaded { t!("service.reading") } else if toggling { t!("action.authorizing") } else if s.bypass { t!("action.resume") } else { t!("action.charge_full") })
                                     .disabled(!active)
                                     .on_click(cx.listener(|view, _, _, cx| view.toggle_bypass(cx)))))
                             .when(active, |this| this.child(div().text_xs().text_color(muted)
@@ -652,25 +684,33 @@ impl Render for Dashboard {
                             .when(compact, |this| this.flex_col().items_stretch().gap_4())
                             .child(div().v_flex().flex_1().min_w_0().gap_3().p_5().rounded_xl().border_1().border_color(border)
                                 .when(compact, |this| this.flex_none().p_4())
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child("Battery details"))
-                                .child(Self::detail("Stored energy", if self.loaded { s.energy.clone() } else { "—".into() }, cx))
-                                .child(Self::detail("Power draw / input", if self.loaded { s.watts.clone() } else { "—".into() }, cx))
-                                .child(Self::detail("Voltage", if self.loaded { s.voltage.clone() } else { "—".into() }, cx))
-                                .child(Self::detail("Service", if self.loaded { s.service_state.label().into() } else { "…".into() }, cx)))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("battery.details")))
+                                .child(Self::detail(t!("battery.energy"), if self.loaded { s.energy.clone() } else { "—".into() }, cx))
+                                .child(Self::detail(t!("battery.power"), if self.loaded { s.watts.clone() } else { "—".into() }, cx))
+                                .child(Self::detail(t!("battery.voltage"), if self.loaded { s.voltage.clone() } else { "—".into() }, cx))
+                                .child(Self::detail(t!("service.label"), if self.loaded { s.service_label() } else { "…".into() }, cx)))
                             .child(div().v_flex().flex_1().min_w_0().gap_3().p_5().rounded_xl().border_1().border_color(border)
                                 .when(compact, |this| this.flex_none().p_4())
                                 .child(div().h_flex().items_center().gap_2().font_weight(FontWeight::SEMIBOLD)
-                                    .child(Icon::new(IconName::Settings2).size_4()).child("Preferences & help"))
-                                .child(Checkbox::new("tray-autostart").w_full().text_sm().checked(self.tray_autostart).label("Start tray at login")
+                                    .child(Icon::new(IconName::Settings2).size_4()).child(t!("preferences.title")))
+                                .children(self.language_controls(cx))
+                                .child(Checkbox::new("tray-autostart").w_full().text_sm().checked(self.tray_autostart).label(t!("tray.autostart"))
                                     .on_click(cx.listener(|view, checked, _, cx| {
-                                        match desktop::set_autostart(*checked) {
-                                            Ok(()) => { view.tray_autostart = *checked; view.notice = Some((false, "Tray login startup updated. The service is unchanged.".into())); }
-                                            Err(error) => view.notice = Some((true, error)),
+                                        let result = desktop::set_autostart(*checked);
+                                        if result.is_ok() {
+                                            view.tray_autostart = *checked;
                                         }
+                                        view.autostart_result = Some(result);
                                         cx.notify();
                                     })))
-                                .child(div().text_sm().text_color(muted).child("Closing this window doesn’t stop the service."))
-                                .child(Button::new("charging-guide").ghost().icon(IconName::ExternalLink).label("Charging & setup guide")
+                                .when_some(self.autostart_result.as_ref(), |this, result| {
+                                    this.child(match result {
+                                        Ok(()) => Self::feedback(false, t!("tray.autostart_updated"), cx),
+                                        Err(error) => Self::feedback(true, error.clone(), cx),
+                                    })
+                                })
+                                .child(div().text_sm().text_color(muted).child(t!("preferences.close")))
+                                .child(Button::new("charging-guide").ghost().icon(IconName::ExternalLink).label(t!("preferences.guide"))
                                     .on_click(|_, _, cx| cx.open_url("https://github.com/kralonur/hp-charge-limit-rs/blob/main/docs/how-it-works.md"))))
                     )
                     .when(self.loaded && self.show_service_tools(), |this| this.child(self.service_tools(cx)))
@@ -679,12 +719,12 @@ impl Render for Dashboard {
                     })
                     .when(self.loaded && s.cli_error.is_none(), |this| this.child(self.diagnostic_tools(window, cx)))
                     .when_some(s.last_off.clone(), |this, last| {
-                        this.child(div().text_sm().text_color(muted).child(format!("Last shutdown · {last}")))
+                        this.child(div().text_sm().text_color(muted).child(t!("app.shutdown", last = last)))
                     })
                     .child(div().h_flex().justify_between().gap_4().text_xs().text_color(muted)
                         .when(compact, |this| this.flex_col().items_start().gap_2())
-                        .child("Refreshes every 5 seconds · — = unavailable")
-                        .child("Charge changes require authentication"))
+                        .child(t!("app.refresh_interval"))
+                        .child(t!("app.authentication")))
             )
     }
 }
@@ -877,6 +917,26 @@ mod tests {
             assert_eq!(view.snapshot.bypass, bypass);
             assert_eq!(view.snapshot.status, "Not charging");
         }
+    }
+
+    #[test]
+    fn failed_status_read_cannot_confirm_resuming_limits_or_clear_preference_errors() {
+        let mut view = view();
+        view.language_error = Some("Language file is read-only".into());
+        view.finish_action(
+            super::Action::Bypass(false),
+            Ok(String::new()),
+            Snapshot {
+                service_state: super::ServiceStatus::Unavailable("CLI unavailable".into()),
+                cli_error: Some("CLI not found".into()),
+                ..Default::default()
+            },
+        );
+        assert!(matches!(view.notice, Some((true, _))));
+        assert_eq!(
+            view.language_error.as_deref(),
+            Some("Language file is read-only")
+        );
     }
 
     #[test]
