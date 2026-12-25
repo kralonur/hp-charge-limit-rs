@@ -112,7 +112,10 @@ impl Dashboard {
             PromptLevel::Warning,
             title,
             Some(detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(button)],
+            &[
+                PromptButton::cancel(t!("action.cancel")),
+                PromptButton::new(button),
+            ],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -126,7 +129,7 @@ impl Dashboard {
     fn tool_button(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: String,
         action: Action,
         cx: &mut Context<Self>,
     ) -> Button {
@@ -175,7 +178,7 @@ impl Dashboard {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Service management"),
+                    .child(t!("service.management")),
             );
         #[cfg(windows)]
         let card = card.when(
@@ -183,34 +186,88 @@ impl Dashboard {
             |this| {
                 this.child(self.tool_button(
                     "upgrade-service",
-                    "Update service from this app",
+                    t!("service.upgrade"),
                     Action::Upgrade,
                     cx,
                 ))
             },
         );
         card.when(*status == ServiceStatus::Stopped, |this| {
-                this.child(Checkbox::new("bypass-on-next-start").label("Allow full charging when the service starts")
-                    .checked(self.snapshot.bypass).disabled(self.applying.is_some())
-                    .on_click(cx.listener(|view, enabled, _, cx| view.run_action(Action::Bypass(*enabled), cx))))
-            })
-            .when(*status == ServiceStatus::Running, |this| this.child(self.tool_button("stop-service", "Stop service", Action::Stop, cx)))
-            .when_some(self.snapshot.startup.clone(), |this, setting| match setting {
-                Ok(enabled) => this.child(Checkbox::new("service-startup").label("Start service at boot")
-                    .checked(enabled).disabled(self.applying.is_some())
-                    .on_click(cx.listener(|view, enabled, _, cx| view.run_action(Action::Startup(*enabled), cx))))
-                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child("Turning off boot startup does not stop a running service. You can still start it manually.")),
-                Err(error) => this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(error)),
-            })
-            .when(self.snapshot.removable, |this| this.child(Button::new("remove-service").outline().label("Remove service")
-                .disabled(!self.can_run_tool(Action::Uninstall))
-                .on_click(cx.listener(|view, _, window, cx| view.confirm_tool(Action::Uninstall, "Remove the charge limit service?",
-                    "This stops the service and removes automatic charge limiting. Your desktop app and service logs are kept.", "Remove service", window, cx)))))
-            .when(cfg!(target_os = "linux") && !self.snapshot.removable, |this| this.child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Packaged or customized units are not removed by this app. Use your system’s package manager to remove a packaged unit.")))
-            .when_some(self.tool_report.clone().filter(|(action, _, _)| is_service_tool(*action)), |this, (_, error, message)| {
-                this.child(Self::feedback(error, message, cx))
-            })
+            this.child(
+                Checkbox::new("bypass-on-next-start")
+                    .label(t!("service.allow_full"))
+                    .checked(self.snapshot.bypass)
+                    .disabled(self.applying.is_some())
+                    .on_click(cx.listener(|view, enabled, _, cx| {
+                        view.run_action(Action::Bypass(*enabled), cx)
+                    })),
+            )
+        })
+        .when(*status == ServiceStatus::Running, |this| {
+            this.child(self.tool_button("stop-service", t!("service.stop"), Action::Stop, cx))
+        })
+        .when_some(
+            self.snapshot.startup.clone(),
+            |this, setting| match setting {
+                Ok(enabled) => this
+                    .child(
+                        Checkbox::new("service-startup")
+                            .label(t!("service.startup"))
+                            .checked(enabled)
+                            .disabled(self.applying.is_some())
+                            .on_click(cx.listener(|view, enabled, _, cx| {
+                                view.run_action(Action::Startup(*enabled), cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("service.startup_hint")),
+                    ),
+                Err(error) => this.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(error),
+                ),
+            },
+        )
+        .when(self.snapshot.removable, |this| {
+            this.child(
+                Button::new("remove-service")
+                    .outline()
+                    .label(t!("service.remove"))
+                    .disabled(!self.can_run_tool(Action::Uninstall))
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.confirm_tool(
+                            Action::Uninstall,
+                            &t!("service.confirm_title"),
+                            &t!("service.confirm_detail"),
+                            &t!("service.remove"),
+                            window,
+                            cx,
+                        )
+                    })),
+            )
+        })
+        .when(
+            cfg!(target_os = "linux") && !self.snapshot.removable,
+            |this| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("service.packaged")),
+                )
+            },
+        )
+        .when_some(
+            self.tool_report
+                .clone()
+                .filter(|(action, _, _)| is_service_tool(*action)),
+            |this, (_, error, message)| this.child(Self::feedback(error, message, cx)),
+        )
     }
 
     pub(super) fn diagnostic_tools(
@@ -222,43 +279,102 @@ impl Dashboard {
             .tool_report
             .as_ref()
             .filter(|(action, _, _)| !is_service_tool(*action));
-        let card = div().v_flex().gap_3().p_5().rounded_xl().border_1().border_color(cx.theme().border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Diagnostics & manual control"))
-            .child(div().h_flex().flex_wrap().gap_2()
-                .child(self.tool_button("read-diagnostics", "Run diagnostics", Action::Diagnose, cx))
-                .child(self.tool_button("read-mode", "Read firmware mode", Action::ReadMode, cx))
-                .child(self.tool_button("read-logs", "View service logs", Action::Logs, cx)))
-            .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Stop the service before setting a mode manually. A manual setting is temporary; the service will take over again when started."))
-            .child(div().h_flex().flex_wrap().gap_2().children([
-                (Mode::Auto, "manual-auto", "Set Auto"),
-                (Mode::Inhibit, "manual-inhibit", "Set Inhibit"),
-                (Mode::Hold, "manual-hold", "Set Hold"),
-            ].map(|(mode, id, label)| {
-                let action = Action::SetMode(mode);
-                Button::new(id).outline().label(label).disabled(!self.can_run_tool(action))
-                    .on_click(cx.listener(move |view, _, window, cx| view.confirm_tool(action, label,
-                        "Firmware readback does not prove the battery is not charging. Verify with a charging check.", label, window, cx)))
-            })))
-            .when_some(diagnostic, |this, (_, error, message)| this
-                .child(Self::feedback(*error, message.clone(), cx))
-                // On Windows the elevated CLI shows the report in its own dialog; only a placeholder reaches us.
-                .when(cfg!(not(windows)), |this| this.child(Button::new("copy-diagnostics").ghost().label("Copy report")
-                    .on_click({ let message = message.clone(); move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone())) }))))
+        let card = div()
+            .v_flex()
+            .gap_3()
+            .p_5()
+            .rounded_xl()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!("tools.title")),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(self.tool_button(
+                        "read-diagnostics",
+                        t!("tools.diagnose"),
+                        Action::Diagnose,
+                        cx,
+                    ))
+                    .child(self.tool_button(
+                        "read-mode",
+                        t!("tools.read_mode"),
+                        Action::ReadMode,
+                        cx,
+                    ))
+                    .child(self.tool_button("read-logs", t!("tools.logs"), Action::Logs, cx)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("tools.manual_hint")),
+            )
+            .child(
+                div().h_flex().flex_wrap().gap_2().children(
+                    [
+                        (Mode::Auto, "manual-auto", t!("tools.auto")),
+                        (Mode::Inhibit, "manual-inhibit", t!("tools.inhibit")),
+                        (Mode::Hold, "manual-hold", t!("tools.hold")),
+                    ]
+                    .map(|(mode, id, label)| {
+                        let action = Action::SetMode(mode);
+                        Button::new(id)
+                            .outline()
+                            .label(label.clone())
+                            .disabled(!self.can_run_tool(action))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.confirm_tool(
+                                    action,
+                                    &label,
+                                    &t!("tools.safety"),
+                                    &label,
+                                    window,
+                                    cx,
+                                )
+                            }))
+                    }),
+                ),
+            )
+            .when_some(diagnostic, |this, (_, error, message)| {
+                this.child(Self::feedback(*error, message.clone(), cx))
+                    // On Windows the elevated CLI shows the report in its own dialog; only a placeholder reaches us.
+                    .when(cfg!(not(windows)), |this| {
+                        this.child(
+                            Button::new("copy-diagnostics")
+                                .ghost()
+                                .label(t!("tools.copy"))
+                                .on_click({
+                                    let message = message.clone();
+                                    move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            message.clone(),
+                                        ))
+                                    }
+                                }),
+                        )
+                    })
+            })
             .child(self.charging_check(window, cx));
         #[cfg(target_os = "linux")]
         let card = card
             .when(self.snapshot.driver_hint.is_some(), |this| {
                 this.child(self.tool_button(
                     "driver-tools",
-                    "Load ACPI driver",
+                    t!("action.driver"),
                     Action::LoadDriver,
                     cx,
                 ))
             })
             .child(
                 Checkbox::new("listen-notify")
-                    .label("Show charge notifications while this window is open")
+                    .label(t!("tools.notifications"))
                     .checked(self.notifications.is_some())
                     .disabled(self.applying.is_some())
                     .on_click(cx.listener(|view, enabled: &bool, _, cx| {
