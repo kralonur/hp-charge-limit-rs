@@ -20,7 +20,8 @@ $shortcuts = @{
 if (@(Get-Process -Name 'hp-charge-limit-gui', 'hp-charge-limit-tray' -ErrorAction SilentlyContinue).Count) {
     throw 'Close the dashboard and tray before installing or removing desktop files. Leave the service running.'
 }
-if (Test-Path -LiteralPath $installDir) {
+$installed = Test-Path -LiteralPath $installDir
+if ($installed) {
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf) -or
         (Get-Content -LiteralPath $marker -TotalCount 1) -ne 'hp-charge-limit-desktop') {
         throw "Refusing to replace an unrecognized installation at $installDir"
@@ -32,7 +33,8 @@ if ($Uninstall) {
         throw 'No owned desktop installation found.'
     }
     foreach ($name in $shortcuts.Keys) {
-        Remove-Item -LiteralPath (Join-Path $startMenu "$name.lnk") -Force -ErrorAction SilentlyContinue
+        $shortcut = Join-Path $startMenu "$name.lnk"
+        if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
     }
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     $runValue = 'HpChargeLimitTray'
@@ -42,7 +44,8 @@ if ($Uninstall) {
         Remove-ItemProperty -LiteralPath $runKey -Name $runValue
     }
     foreach ($binary in $binaries) {
-        Remove-Item -LiteralPath (Join-Path $installDir $binary) -Force -ErrorAction SilentlyContinue
+        $path = Join-Path $installDir $binary
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     Remove-Item -LiteralPath $marker -Force
     foreach ($directory in @($installDir, $startMenu)) {
@@ -60,11 +63,16 @@ else {
     }
     & (Join-Path $PSScriptRoot 'hp-charge-limit-rs.exe') --version
     if ($LASTEXITCODE -ne 0) { throw 'The bundled CLI does not run on this system.' }
-    New-Item -ItemType Directory -Force -Path $installDir, $startMenu | Out-Null
+    if (-not $installed) {
+        # A locked file can interrupt a copy. Keep the directory recognizable for a retry.
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $installDir) | Out-Null
+        New-Item -ItemType Directory -Path $installDir | Out-Null
+        Set-Content -LiteralPath $marker -Value 'hp-charge-limit-desktop' -Encoding ASCII
+    }
+    New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
     foreach ($binary in $binaries) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $binary) -Destination (Join-Path $installDir $binary) -Force
     }
-    Set-Content -LiteralPath $marker -Value 'hp-charge-limit-desktop' -Encoding ASCII
     $shell = New-Object -ComObject WScript.Shell
     foreach ($name in $shortcuts.Keys) {
         $shortcut = $shell.CreateShortcut((Join-Path $startMenu "$name.lnk"))
