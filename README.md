@@ -232,6 +232,7 @@ with the output of `diagnose` and the tests in the
 - [Linux CLI](docs/linux.md): manual install, AUR, desktop notifications, shell completion
 - [Windows CLI](docs/windows.md): test order, service, what to report
 - [Desktop dashboard and tray](docs/desktop.md): details, building, RAM usage
+- [Contributing](CONTRIBUTING.md) · [Translate the desktop app](docs/translating.md) (no Rust required)
 - [How it works](docs/how-it-works.md): charging policy, safety details, firmware interface, limitations
 - [Development](docs/development.md): publishing releases, code layout
 

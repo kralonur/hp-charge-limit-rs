@@ -59,6 +59,12 @@ package manager; **Load ACPI driver** then loads the already-installed module.
 On Windows the dashboard uses UAC through `ShellExecute` on the CLI; the GUI
 itself never runs elevated.
 
+- Builds with more than one [translation](translating.md) show **Preferences
+  & help → Language**. Only English ships today. The tray follows
+  the selection on its next poll. The choice is saved per user in
+  `%APPDATA%\hp-charge-limit-rs\language` on Windows or
+  `$XDG_CONFIG_HOME/hp-charge-limit-rs/language` (normally
+  `~/.config/hp-charge-limit-rs/language`) on Linux.
 - The charge controls show a countdown to the limiter’s next scheduled check.
   The dashboard labels a change as requested until the service confirms it
   applied the policy. Older service versions may not report confirmation or
@@ -89,10 +95,14 @@ Custom unit files and launch commands are left intact.
 
 See [Use the tray icon](../README.md#use-the-tray-icon-optional) for launch and login
 options. Login startup uses an XDG autostart entry on Linux or an
-`HKCU\...\Run` value on Windows. The dashboard requires a graphical session
-and working GPU driver; the tray
-does not load GPUI or a GPU renderer. It keeps the dark, responsive layout,
-480 × 480 minimum window size, and five-second status refresh.
+`HKCU\...\Run` value on Windows. If another installation owns that entry,
+turn off login startup there before enabling it in this one.
+
+The dashboard requires a graphical session and working GPU driver. It has a
+dark, responsive layout, a 480 × 480 minimum window size and a five-second
+status refresh. The tray does not load GPUI or a GPU renderer.
+
+## Build from source
 
 Build all three with one target directory from the repository root (the three
 Cargo workspaces are separate):
@@ -115,7 +125,7 @@ and Inno Setup installers still need the Windows CI run and testing on a
 Windows machine. Installer builds and service-preservation smoke tests are
 configured in CI; see [`packaging/windows/`](../packaging/windows/).
 
-### Linux RAM usage
+## Linux RAM usage
 
 Measured with release builds on Arch Linux with KDE Plasma (Wayland), with
 charge limiting active and the dashboard idle at its default size. These are
