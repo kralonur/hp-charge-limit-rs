@@ -252,6 +252,12 @@ jobs:
           for expected in --start=75 --stop=80 --off-mode=inhibit --interval=17 --off-min=10 --run-mode=hold --stop-mode=keep AUTO_START Winmgmt; do
             grep -Fi -- "$expected" <<< "$config"
           done
+          # Windows can disable startup without stopping a running service.
+          sc.exe config hp-charge-limit-rs start= disabled
+          if "$exe" service configure --start 40 --stop 50 --off-mode hold > "$tmp/disabled.log" 2>&1; then exit 1; fi
+          grep -F 'running service is disabled' "$tmp/disabled.log"
+          sc.exe query hp-charge-limit-rs | grep RUNNING
+          sc.exe qc hp-charge-limit-rs | grep -F -- --start=75
           "$exe" service disable
           sc.exe qc hp-charge-limit-rs | grep DEMAND_START
           wait_running
