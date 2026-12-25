@@ -39,3 +39,10 @@ windows = { version = "0.101.0", features = [
 name = "hp-charge-limit-tray"
 path = "src/main.rs"
 required-features = ["tray"]
+
+# The tray stays resident and only polls: optimize for size like the CLI.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

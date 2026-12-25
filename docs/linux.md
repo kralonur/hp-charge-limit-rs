@@ -214,8 +214,9 @@ Behavior and limits:
   a failed write at startup is reported. Every user running the notifier sees
   the notifications.
 - Watch the raw signals with `busctl --system monitor io.github.kralonur.HpChargeLimit`.
-- The D-Bus library accounts for most of the binary size (about 5 MB
-  unstripped in a release build) and of the locked dependencies.
+- The D-Bus library accounts for much of the binary size (about 2 MB in a
+  release build) and most of the locked dependencies. Only its client
+  features are enabled.
 
 What was verified: against private system and session buses with the bus's
 default policy, a fake notification server and the real daemon on fake sysfs/ACPI
