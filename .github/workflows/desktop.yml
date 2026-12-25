@@ -123,6 +123,11 @@ jobs:
           export HOME="$tmp/home space%"
           export XDG_DATA_HOME="$HOME/.local/share"
           export XDG_CONFIG_HOME="$HOME/.config"
+          # Simulate a failed staging copy, then retry the same installation.
+          mkdir "$tmp/bin"
+          printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/install"
+          chmod +x "$tmp/bin/install"
+          if PATH="$tmp/bin:$PATH" sh "$tmp/bundle/install.sh"; then exit 1; fi
           sh "$tmp/bundle/install.sh"
           test -x "$HOME/.local/lib/hp-charge-limit-desktop/hp-charge-limit-rs"
           test -x "$HOME/.local/lib/hp-charge-limit-desktop/hp-charge-limit-gui"

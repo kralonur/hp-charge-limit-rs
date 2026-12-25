@@ -59,7 +59,13 @@ else
         [ -x "$source_dir/$binary" ] || { printf 'Missing executable beside installer: %s\n' "$binary" >&2; exit 1; }
     done
     "$source_dir/hp-charge-limit-rs" --version >/dev/null
-    mkdir -p "$install_dir" "$applications"
+    # A failed staging copy must leave a recognizable directory for a retry.
+    if [ ! -d "$install_dir" ]; then
+        mkdir -p "$HOME/.local/lib"
+        mkdir "$install_dir"
+        printf 'hp-charge-limit-desktop\n' > "$marker"
+    fi
+    mkdir -p "$applications"
     stage=$(mktemp -d "$install_dir/.update.XXXXXX")
     trap 'rm -rf "$stage"' EXIT
     trap 'exit 1' HUP INT TERM
@@ -67,7 +73,6 @@ else
         install -m755 "$source_dir/$binary" "$stage/$binary"
     done
     for binary in $BINARIES; do mv -f "$stage/$binary" "$install_dir/$binary"; done
-    printf 'hp-charge-limit-desktop\n' > "$marker"
     for kind in Gui Tray; do
         case "$kind" in
             Gui) name='HP Charge Limit'; executable=hp-charge-limit-gui ;;
