@@ -8,7 +8,6 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 /// ksni's D-Bus name contains the PID, so a fixed `id` cannot prevent a
 /// second tray. Hold an advisory lock for the process lifetime instead.
@@ -223,9 +222,7 @@ pub fn run(controller: Arc<Controller>) -> Result<(), String> {
     controller.set_ui(ui);
     controller.spawn_refresh_loop();
 
-    while controller.is_running() {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    controller.wait_for_quit();
     controller.shutdown_ui();
     Ok(())
 }
