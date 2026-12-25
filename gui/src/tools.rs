@@ -7,6 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use hp_charge_limit_desktop::t;
 use hp_charge_limit_desktop::{self as desktop, Action, Mode, ServiceStatus, WatchResult};
 
 fn cli_process(args: &[&str]) -> Result<async_process::Command, String> {
@@ -25,7 +26,7 @@ async fn cli_output(args: &[&str]) -> Result<Vec<u8>, String> {
     } else {
         let detail = String::from_utf8_lossy(&output.stderr);
         if detail.trim().is_empty() {
-            Err(format!("The CLI command failed ({}).", output.status))
+            Err(t!("cli.status", status = output.status))
         } else {
             Err(detail.trim().into())
         }
@@ -54,7 +55,7 @@ async fn notifications() -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err(last_line.unwrap_or_else(|| format!("The notification listener stopped ({status}).")))
+        Err(last_line.unwrap_or_else(|| t!("tools.listener_stopped", status = status)))
     }
 }
 
@@ -286,48 +287,82 @@ impl Dashboard {
         let input = window.use_keyed_state("watch-seconds", cx, |window, cx| {
             InputState::new(window, cx).default_value("300")
         });
-        div().v_flex().gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Timed charging check"))
-            .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Plug in the adapter and keep the power source and charge mode unchanged during the check. A few minutes is usually more useful than a few seconds."))
-            .child(div().h_flex().gap_2().items_center()
-                .child(Input::new(&input).w_24().disabled(busy))
-                .child(div().child("seconds"))
-                .child(Button::new("watch-charge").outline().label(if busy { "Cancel check" } else { "Start check" })
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.watch_task.take().is_some() {
-                            view.watch_report = Some((false, "Check cancelled.".into()));
-                        } else {
-                            match input.read(cx).value().trim().parse::<u64>() {
-                                Ok(seconds) if seconds > 0 => view.watch_energy(seconds, cx),
-                                _ => view.watch_report = Some((true, "Enter a duration in whole seconds greater than zero.".into())),
-                            }
-                        }
-                        cx.notify();
-                    }))))
-            .when_some(self.watch_report.clone(), |this, (error, message)| this.child(Self::feedback(error, message, cx)))
+        div()
+            .v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!("watch.title")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("watch.instructions")),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(Input::new(&input).w_24().disabled(busy))
+                    .child(div().child(t!("watch.seconds")))
+                    .child(
+                        Button::new("watch-charge")
+                            .outline()
+                            .label(if busy {
+                                t!("watch.cancel")
+                            } else {
+                                t!("watch.start")
+                            })
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if view.watch_task.take().is_some() {
+                                    view.watch_report = Some((false, t!("watch.cancelled")));
+                                } else {
+                                    match input.read(cx).value().trim().parse::<u64>() {
+                                        Ok(seconds) if seconds > 0 => {
+                                            view.watch_energy(seconds, cx)
+                                        }
+                                        _ => {
+                                            view.watch_report =
+                                                Some((true, t!("watch.invalid_duration")))
+                                        }
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when_some(self.watch_report.clone(), |this, (error, message)| {
+                this.child(Self::feedback(error, message, cx))
+            })
     }
 
     fn watch_energy(&mut self, seconds: u64, cx: &mut Context<Self>) {
-        self.watch_report = Some((
-            false,
-            format!("Checking charge flow for {seconds} seconds…"),
-        ));
+        self.watch_report = Some((false, t!("watch.progress", seconds = seconds)));
         self.watch_task = Some(cx.spawn(async move |this, cx| {
             let result = cli_output(&["status", "--json", "--watch", &seconds.to_string()])
                 .await
                 .and_then(|stdout| {
                     serde_json::from_slice::<WatchResult>(&stdout)
-                        .map_err(|_| "The CLI returned an unreadable charging check result.".into())
+                        .map_err(|_| t!("watch.invalid_result"))
                 });
             let _ = this.update(cx, |view, cx| {
                 view.watch_task = None;
                 view.watch_report = Some(match result {
                     Ok(result) => (
                         false,
-                        format!(
-                            "{} · {:+} mWh in {} s",
-                            result.flow, result.delta_mwh, result.seconds
+                        t!(
+                            "watch.result",
+                            flow = match result.flow.as_str() {
+                                "no charge flow" => t!("watch.no_flow"),
+                                "CHARGING" => t!("watch.charging"),
+                                "DISCHARGING" => t!("watch.discharging"),
+                                _ => result.flow,
+                            },
+                            delta = format!("{:+}", result.delta_mwh),
+                            seconds = result.seconds
                         ),
                     ),
                     Err(error) => (true, error),
