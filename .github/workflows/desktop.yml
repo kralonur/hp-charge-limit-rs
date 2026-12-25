@@ -307,20 +307,35 @@ jobs:
           ./packaging/windows/test-installer.ps1 -Installer $installer -BinaryDir "$env:CARGO_TARGET_DIR/$env:PROFILE_DIR"
 
       - name: Smoke-test the per-user installer
+        shell: powershell
         run: |
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          win_tmp=$(cygpath -w "$tmp")
-          cp "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-rs.exe" \
-             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-gui.exe" \
-             "$CARGO_TARGET_DIR/$PROFILE_DIR/hp-charge-limit-tray.exe" \
-             "$tmp/"
-          cp packaging/desktop/install.ps1 "$tmp/"
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$win_tmp\install.ps1"
-          powershell -NoProfile -Command 'if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs\hp-charge-limit-desktop\hp-charge-limit-gui.exe"))) { exit 1 }'
-          powershell -NoProfile -Command 'if (-not (Test-Path -LiteralPath (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\HP Charge Limit\HP Charge Limit.lnk"))) { exit 1 }'
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$win_tmp\install.ps1" -Uninstall
-          powershell -NoProfile -Command 'if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs\hp-charge-limit-desktop")) { exit 1 }'
+          $bundle = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'desktop bundle')).FullName
+          foreach ($exe in 'hp-charge-limit-rs.exe', 'hp-charge-limit-gui.exe', 'hp-charge-limit-tray.exe') {
+            Copy-Item "$env:CARGO_TARGET_DIR/$env:PROFILE_DIR/$exe" $bundle
+          }
+          $installer = (Copy-Item packaging/desktop/install.ps1 $bundle -PassThru).FullName
+          $env:LOCALAPPDATA = Join-Path $bundle 'local'
+          $env:APPDATA = Join-Path $bundle 'roaming'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\hp-charge-limit-desktop'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\HP Charge Limit\HP Charge Limit.lnk'
+          function Test-LockedFile($path, [switch]$Uninstall) {
+            $lock = [IO.File]::Open($path, 'Open', 'Read', 'None')
+            try {
+              & $installer -Uninstall:$Uninstall
+            } catch {
+              if (-not (Test-Path "$app\.hp-charge-limit-desktop")) { throw 'Lost ownership during failed operation' }
+              return
+            } finally {
+              $lock.Dispose()
+            }
+            throw "Unexpected success with locked file: $path"
+          }
+          Test-LockedFile "$bundle\hp-charge-limit-gui.exe"
+          & $installer
+          if (-not (Test-Path "$app\hp-charge-limit-gui.exe") -or -not (Test-Path $shortcut)) { throw 'Install failed' }
+          Test-LockedFile "$app\hp-charge-limit-rs.exe" -Uninstall
+          & $installer -Uninstall
+          if ((Test-Path $app) -or (Test-Path $shortcut)) { throw 'Uninstall failed' }
 
       - name: Package desktop bundle
         if: github.event_name != 'pull_request'
