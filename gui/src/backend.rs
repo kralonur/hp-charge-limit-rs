@@ -1,4 +1,4 @@
-use hp_charge_limit_desktop::{self as desktop, Action, ChargeSettings, ServiceStatus};
+use hp_charge_limit_desktop::{self as desktop, Action, ChargeSettings, ServiceStatus, t};
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -27,13 +27,35 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn battery_label(&self) -> String {
+        match self.status.as_str() {
+            "" => t!("battery.unavailable"),
+            "Charging" => t!("battery.charging"),
+            "Discharging" => t!("battery.discharging"),
+            "Not charging" => t!("battery.not_charging"),
+            "Full" => t!("battery.full"),
+            "Unknown" => t!("battery.unknown"),
+            other => other.to_owned(),
+        }
+    }
+
+    pub fn service_label(&self) -> String {
+        match &self.service_state {
+            ServiceStatus::Running => t!("service.active"),
+            ServiceStatus::Starting => t!("service.starting"),
+            ServiceStatus::Stopped => t!("service.inactive"),
+            ServiceStatus::Missing => t!("service.missing"),
+            ServiceStatus::Unavailable(error) => error.clone(),
+        }
+    }
+
     pub fn read() -> Self {
         let data = match desktop::status_snapshot() {
             Ok(data) => data,
             Err(error) => {
                 return Self {
-                    service_state: ServiceStatus::Unavailable("CLI unavailable".into()),
-                    status: "Battery unavailable".into(),
+                    service_state: ServiceStatus::Unavailable(t!("cli.unavailable")),
+                    status: String::new(),
                     health: unknown(),
                     cycles: unknown(),
                     watts: unknown(),
@@ -48,9 +70,7 @@ impl Snapshot {
         let mut snapshot = Self {
             capacity: battery.capacity,
             on_ac: battery.on_ac,
-            status: battery
-                .status
-                .unwrap_or_else(|| "Battery unavailable".into()),
+            status: battery.status.unwrap_or_default(),
             health: battery.health.map_or_else(unknown, |v| format!("{v:.1}%")),
             cycles: battery.cycles.map_or_else(unknown, |v| v.to_string()),
             watts: battery
