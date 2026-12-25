@@ -54,6 +54,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate desktop translations and report coverage
+        run: |
+          python3 -B desktop/test_check_translations.py
+          python3 desktop/check_translations.py
+
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
