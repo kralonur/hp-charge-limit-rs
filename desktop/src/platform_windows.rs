@@ -16,9 +16,7 @@ pub fn perform(cli: &Path, action: Action) -> Result<String, String> {
     // apartment is also usable for this fixed executable verb.
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if initialized.is_err() && initialized != RPC_E_CHANGED_MODE {
-        return Err(format!(
-            "Could not initialize Windows authentication: {initialized:?}"
-        ));
+        return Err(t!("auth.windows_init", error = format!("{initialized:?}")));
     }
     let _apartment = Apartment(initialized.is_ok());
     let file = HSTRING::from(cli.as_os_str());
@@ -37,36 +35,30 @@ pub fn perform(cli: &Path, action: Action) -> Result<String, String> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    unsafe { ShellExecuteExW(&mut info) }.map_err(|error| {
-        format!("Could not authorize the request (UAC may have been cancelled): {error}")
-    })?;
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|error| t!("auth.windows_uac", error = error))?;
     let process = Process(info.hProcess);
     if process.0.is_invalid() {
-        return Err(
-            "Windows did not return a process handle; completion could not be verified.".into(),
-        );
+        return Err(t!("auth.windows_handle"));
     }
     if unsafe { WaitForSingleObject(process.0, INFINITE) } != WAIT_OBJECT_0 {
-        return Err("Could not wait for the authorized CLI to finish.".into());
+        return Err(t!("auth.windows_wait"));
     }
     let mut code = 0;
     unsafe { GetExitCodeProcess(process.0, &mut code) }.map_err(|error| error.to_string())?;
     if code != 0 {
-        return Err(format!(
-            "Windows could not complete the request (exit {code}). See the report dialog or service logs for details."
-        ));
+        return Err(t!("auth.windows_failed", code = code));
     }
     Ok(match action {
-        Action::Diagnose => "Read-only diagnostics passed. This does not prove firmware compatibility or charge blocking. Review the tested-model and manual verification instructions before installing. To copy the full report, press Ctrl+C while the report dialog is open.".into(),
-        Action::Setup(_) => "Service installed and enabled at boot.".into(),
-        Action::Configure(_) => "Charging settings saved.".into(),
-        Action::Start => "Service start requested. Existing configuration and startup type were preserved.".into(),
-        Action::Stop => "Service stopped.".into(),
-        Action::Startup(_) => "Service startup updated.".into(),
-        Action::Uninstall => "Service removed.".into(),
-        Action::Upgrade => "Service is up to date with this desktop bundle.".into(),
-        Action::ReadMode | Action::SetMode(_) | Action::Logs => "See the Windows report dialog for the result.".into(),
-        Action::Bypass(_) => "Request saved. The service applies it on its next AC-powered poll.".into(),
+        Action::Diagnose => t!("auth.windows_diagnostics"),
+        Action::Setup(_) => t!("service.installed_boot"),
+        Action::Configure(_) => t!("settings.saved"),
+        Action::Start => t!("service.start_requested"),
+        Action::Stop => t!("service.stopped"),
+        Action::Startup(_) => t!("service.startup_updated"),
+        Action::Uninstall => t!("service.removed"),
+        Action::Upgrade => t!("service.upgraded"),
+        Action::ReadMode | Action::SetMode(_) | Action::Logs => t!("auth.windows_report"),
+        Action::Bypass(_) => t!("charge.saved"),
     })
 }
 
