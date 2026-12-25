@@ -44,17 +44,14 @@ fn read_status(cli: &Path, brief: bool) -> Result<StatusSnapshot, String> {
     if brief {
         command.arg("--brief");
     }
-    let output = command.output().map_err(|error| {
-        format!(
-            "Could not run {}: {error}. Reinstall HP Charge Limit Desktop.",
-            cli.display()
-        )
-    })?;
-    let unsupported = "The CLI is incompatible with this desktop app. Reinstall the desktop bundle or update your CLI package.";
+    let output = command
+        .output()
+        .map_err(|error| t!("cli.run_error", path = cli.display(), error = error))?;
+    let unsupported = || t!("cli.incompatible");
     if !output.status.success() {
-        return Err(unsupported.into());
+        return Err(unsupported());
     }
-    decode_status(&output.stdout).ok_or_else(|| unsupported.into())
+    decode_status(&output.stdout).ok_or_else(unsupported)
 }
 
 fn decode_status(stdout: &[u8]) -> Option<StatusSnapshot> {
@@ -122,7 +119,7 @@ fn sibling(name: &str) -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())?
         .parent()
         .map(|parent| parent.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
-        .ok_or_else(|| "Could not locate the desktop installation".into())
+        .ok_or_else(|| t!("cli.location_error"))
 }
 
 /// Use the matching sibling first; distro packages may share a system CLI.
@@ -143,18 +140,13 @@ fn select_cli(bundled: PathBuf, installed: PathBuf) -> Result<PathBuf, String> {
     [bundled, installed]
         .into_iter()
         .find(|path| path.is_file())
-        .ok_or_else(|| {
-            "CLI not found. Reinstall HP Charge Limit Desktop or install the matching core package."
-                .into()
-        })
+        .ok_or_else(|| t!("cli.not_found"))
 }
 
 pub fn authentication_prerequisite() -> Option<String> {
     #[cfg(target_os = "linux")]
     if !Path::new("/usr/bin/pkexec").is_file() {
-        return Some(
-            "Install polkit and a desktop authentication agent, then reopen this window.".into(),
-        );
+        return Some(t!("auth.prerequisite"));
     }
     None
 }
@@ -182,9 +174,7 @@ pub fn perform(action: Action) -> Result<String, String> {
     let cli = cli_path()?;
     #[cfg(windows)]
     if action == Action::Upgrade && cli != sibling("hp-charge-limit-rs")? {
-        return Err(
-            "The bundled CLI is missing. Reinstall the desktop app to update the service.".into(),
-        );
+        return Err(t!("cli.bundled_missing"));
     }
     if let Some(message) = authentication_prerequisite() {
         return Err(message);
@@ -194,9 +184,9 @@ pub fn perform(action: Action) -> Result<String, String> {
     read_status(&cli, true)?;
     #[cfg(target_os = "linux")]
     {
-        let output = elevated_command(&cli, action).output().map_err(|error| {
-            format!("Could not request authentication: {error}. Check polkit and its authentication agent.")
-        })?;
+        let output = elevated_command(&cli, action)
+            .output()
+            .map_err(|error| t!("auth.polkit_error", error = error))?;
         let detail = [output.stdout, output.stderr]
             .into_iter()
             .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
@@ -206,11 +196,11 @@ pub fn perform(action: Action) -> Result<String, String> {
         if output.status.success() {
             Ok(detail)
         } else if output.status.code() == Some(126) {
-            Err("Authentication cancelled. No changes were made.".into())
+            Err(t!("auth.cancelled"))
         } else if output.status.code() == Some(127) {
-            Err("Authorization failed. Open the app from your desktop application menu and ensure a polkit authentication agent is running. Remote/TTY sessions may not have access to the desktop password dialog.".into())
+            Err(t!("auth.failed"))
         } else if detail.is_empty() {
-            Err("Request failed or authentication was cancelled. No success was reported.".into())
+            Err(t!("auth.unknown"))
         } else {
             Err(detail)
         }
