@@ -17,6 +17,15 @@ fn cli(root: &std::path::Path) -> Command {
 
 #[test]
 fn daemon_retries_a_missing_energy_reading_without_waiting_for_a_charge_poll() {
+    check_delayed_energy("60", Duration::ZERO);
+}
+
+#[test]
+fn daemon_retries_at_the_next_poll_when_energy_is_still_missing_after_two_seconds() {
+    check_delayed_energy("5", Duration::from_secs(3));
+}
+
+fn check_delayed_energy(interval: &str, delay: Duration) {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let schedule = root.join("run/hp-charge-limit-rs.next-check");
@@ -30,16 +39,17 @@ fn daemon_retries_a_missing_energy_reading_without_waiting_for_a_charge_poll() {
     fs::write(&record, "123 25000000 72 hold\n").unwrap();
 
     let mut child = cli(root)
-        .args(["daemon", "--notify=false", "--interval", "60"])
+        .args(["daemon", "--notify=false", "--interval", interval])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !schedule.exists() && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
     let initial_schedule = fs::read(&schedule);
+    sleep(delay);
     let pending = record.exists();
     fs::write(battery.join("energy_now"), "26000000").unwrap();
     while record.exists() && Instant::now() < deadline {
@@ -49,8 +59,10 @@ fn daemon_retries_a_missing_energy_reading_without_waiting_for_a_charge_poll() {
     child.kill().unwrap();
     child.wait().unwrap();
 
-    assert!(pending, "the initial read discarded the record");
-    assert_eq!(fs::read(schedule).unwrap(), initial_schedule.unwrap());
+    assert!(pending, "the daemon discarded the pending record");
+    if delay.is_zero() {
+        assert_eq!(fs::read(schedule).unwrap(), initial_schedule.unwrap());
+    }
     assert!(!record.exists());
     assert!(
         fs::read_to_string(record.with_extension("last"))

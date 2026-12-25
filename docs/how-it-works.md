@@ -174,8 +174,10 @@ Still unverified:
 
 On Linux, the off-state record and last report live under `/var/lib/hp-charge-limit-rs/`.
 If battery energy is unavailable at startup or resume, the daemon retries
-up to twice at one-second intervals. While a measurement is pending,
-`status` hides the previous report.
+twice at one-second intervals, then once per regular poll until it can
+report the change. A delayed reading includes any charging or discharging
+since startup or resume. While a measurement is pending, `status` hides
+the previous report.
 
 In hold mode, LED and battery status may still say charging; use
 `status --watch 300` to observe energy changes instead (a slow charge of
