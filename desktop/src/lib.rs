@@ -1,4 +1,6 @@
 //! Shared, non-GPU desktop operations. The CLI never depends on this crate.
+pub mod i18n;
+
 use hp_charge_limit_protocol::API_VERSION;
 pub use hp_charge_limit_protocol::{
     ChargeSettings, Mode, ServiceStatus, StatusSnapshot, StopAction, WatchResult,

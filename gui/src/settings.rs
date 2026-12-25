@@ -1,3 +1,4 @@
+use hp_charge_limit_desktop::i18n::tr;
 use super::{ChargeSettings, Dashboard, Snapshot};
 #[cfg(target_os = "linux")]
 use gpui_kit::component::checkbox::Checkbox;
@@ -116,7 +117,7 @@ impl Dashboard {
             let value = threshold_value(settings, resume);
             *value = value.saturating_add_signed(delta).clamp(min, max);
         };
-        div().v_flex().gap_1().child(label).child(
+        div().v_flex().gap_1().child(tr(label)).child(
             div()
                 .h_flex()
                 .items_center()
@@ -125,25 +126,25 @@ impl Dashboard {
                     div().flex_1().min_w_0().child(
                         Slider::new(&slider)
                             .disabled(busy)
-                            .accessibility_label(label),
+                            .accessibility_label(tr(label)),
                     ),
                 )
                 .child(
                     Button::new(format!("{key}-minus"))
                         .outline()
-                        .label("−")
-                        .accessibility_label(format!("Decrease {key} percentage"))
+                        .label(tr("−"))
+                        .accessibility_label(tr(format!("Decrease {key} percentage")))
                         .disabled(busy || value == min)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.edit_settings(|settings| step(settings, -1), cx)
                         })),
                 )
-                .child(div().w_12().text_center().child(format!("{value}%")))
+                .child(div().w_12().text_center().child(tr(format!("{value}%"))))
                 .child(
                     Button::new(format!("{key}-plus"))
                         .outline()
-                        .label("+")
-                        .accessibility_label(format!("Increase {key} percentage"))
+                        .label(tr("+"))
+                        .accessibility_label(tr(format!("Increase {key} percentage")))
                         .disabled(busy || value == max)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.edit_settings(|settings| step(settings, 1), cx)
@@ -184,7 +185,7 @@ impl Dashboard {
             .h_flex()
             .items_center()
             .gap_3()
-            .child(div().flex_1().child(label))
+            .child(div().flex_1().child(tr(label)))
             .child(
                 Input::new(&state.read(cx).0)
                     .w_32()
@@ -233,11 +234,11 @@ impl Dashboard {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("When the stop percentage is reached"),
+                    .child(tr("When the stop percentage is reached")),
             )
             .child(
                 RadioGroup::horizontal("run-mode")
-                    .children(RUN.map(|(_, name)| name))
+                    .children(RUN.map(|(_, name)| tr(name)))
                     .selected_index(
                         RUN.iter()
                             .position(|(mode, _)| Some(*mode) == advanced.run_mode),
@@ -253,11 +254,11 @@ impl Dashboard {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("When stopping only the service"),
+                    .child(tr("When stopping only the service")),
             )
             .child(
                 RadioGroup::vertical("stop-mode")
-                    .children(MODES.map(|(_, label)| label))
+                    .children(MODES.map(|(_, label)| tr(label)))
                     .selected_index(
                         MODES
                             .iter()
@@ -274,7 +275,7 @@ impl Dashboard {
         #[cfg(target_os = "linux")]
         let fields = fields.child(
             Checkbox::new("emit-events")
-                .label("Broadcast Linux notification events")
+                .label(tr("Broadcast Linux notification events"))
                 .checked(advanced.notify.unwrap_or_default())
                 .disabled(busy)
                 .on_click(cx.listener(|view, enabled: &bool, _, cx| {
@@ -294,7 +295,7 @@ impl Dashboard {
         let card = div().v_flex().gap_3().child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("Charging settings"),
+                .child(tr("Charging settings")),
         );
         let Some(settings) = self.settings_draft.or_else(|| self.current_settings()) else {
             let message = match self.snapshot.settings.as_ref() {
@@ -304,7 +305,7 @@ impl Dashboard {
             return card.child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(message.to_owned()),
+                    .child(tr(message)),
             );
         };
         let validation_error = settings.validate().err().map(|error| error.to_string());
@@ -312,32 +313,30 @@ impl Dashboard {
         card.child(self.threshold(true, settings.start, window, cx))
             .child(self.threshold(false, settings.stop, window, cx))
 
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Shutdown behavior"))
-            .child(RadioGroup::vertical("shutdown-mode").children(MODES.map(|(_, label)| label))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Shutdown behavior")))
+            .child(RadioGroup::vertical("shutdown-mode").children(MODES.map(|(_, label)| tr(label)))
                 .selected_index(MODES.iter().position(|(mode, _)| *mode == settings.off_mode))
                 .disabled(busy)
                 .on_change(cx.listener(|view, index: &usize, _, cx| {
                     view.edit_settings(|settings| settings.off_mode = MODES[*index].0, cx);
                 })))
             .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Hold can still allow slow charging on some models. The battery may charge while off when its level is low."))
-            .child(Button::new("advanced-settings").ghost().label(if self.advanced_open { "Hide advanced settings" } else { "Show advanced settings" })
+                .child(tr("Hold can still allow slow charging on some models. The battery may charge while off when its level is low.")))
+            .child(Button::new("advanced-settings").ghost().label(tr(if self.advanced_open { "Hide advanced settings" } else { "Show advanced settings" }))
                 .on_click(cx.listener(|view, _, _, cx| { view.advanced_open = !view.advanced_open; cx.notify(); })))
             .when(self.advanced_open, |this| this.child(self.advanced_settings(settings, window, cx)))
-            .when_some(validation_error, |this, error| this.child(div().text_color(cx.theme().danger).child(error)))
+            .when_some(validation_error, |this, error| this.child(div().text_color(cx.theme().danger).child(tr(error))))
             .when(!missing, |this| this
-                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(
-                    "Saving restarts the service if it is running. Boot startup is unchanged."
-                ))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(tr("Saving restarts the service if it is running. Boot startup is unchanged.")))
                 .child(div().h_flex().gap_2()
-                    .child(Button::new("save-settings").primary().label("Save settings").loading(saving)
+                    .child(Button::new("save-settings").primary().label(tr("Save settings")).loading(saving)
                         .disabled(!self.can_save_settings() && !saving)
                         .on_click(cx.listener(|view, _, _, cx| {
                             if let Some(settings) = view.settings_draft {
                                 view.run_action(Action::Configure(settings), cx);
                             }
                         })))
-                    .child(Button::new("discard-settings").ghost().label("Discard edits")
+                    .child(Button::new("discard-settings").ghost().label(tr("Discard edits"))
                         .disabled(busy || self.settings_draft.is_none())
                         .on_click(cx.listener(|view, _, _, cx| { view.discard_settings(); cx.notify(); })))))
     }

@@ -1,6 +1,7 @@
 //! Windows tray via `tray-icon`/`muda` and a plain Win32 message loop.
 //! No winit, tao or GPUI: the tray's hidden window is pumped directly.
 
+use hp_charge_limit_desktop::i18n::t;
 use crate::{Controller, Snapshot, TrayUi, battery_icon};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
@@ -76,6 +77,8 @@ impl TrayUi for WindowsUi {
 }
 
 struct MenuHandles {
+    open: MenuItem,
+    quit: MenuItem,
     status: MenuItem,
     bypass: MenuItem,
     autostart: CheckMenuItem,
@@ -83,7 +86,7 @@ struct MenuHandles {
 
 fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     let status = MenuItem::with_id("status", snapshot.menu_status(), false, None);
-    let open = MenuItem::with_id(ID_OPEN, "Open dashboard", true, None);
+    let open = MenuItem::with_id(ID_OPEN, t("Open dashboard"), true, None);
     let bypass = MenuItem::with_id(
         ID_BYPASS,
         snapshot.bypass_label(),
@@ -92,12 +95,12 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     );
     let autostart = CheckMenuItem::with_id(
         ID_AUTOSTART,
-        "Start tray at login",
+        t("Start tray at login"),
         true,
         snapshot.autostart,
         None,
     );
-    let quit = MenuItem::with_id(ID_QUIT, "Quit tray", true, None);
+    let quit = MenuItem::with_id(ID_QUIT, t("Quit tray"), true, None);
     let separator_1 = PredefinedMenuItem::separator();
     let separator_2 = PredefinedMenuItem::separator();
     let separator_3 = PredefinedMenuItem::separator();
@@ -118,6 +121,8 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
     Ok((
         menu,
         MenuHandles {
+            open,
+            quit,
             status,
             bypass,
             autostart,
@@ -127,6 +132,9 @@ fn build_menu(snapshot: &Snapshot) -> Result<(Menu, MenuHandles), String> {
 
 fn update_menu(handles: &MenuHandles, tray: &mut TrayIcon, controller: &Controller) {
     let snapshot = controller.snapshot();
+    handles.open.set_text(t("Open dashboard"));
+    handles.quit.set_text(t("Quit tray"));
+    handles.autostart.set_text(t("Start tray at login"));
     handles.status.set_text(snapshot.menu_status());
     handles.bypass.set_text(snapshot.bypass_label());
     handles.bypass.set_enabled(snapshot.can_toggle_bypass());

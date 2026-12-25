@@ -1,5 +1,7 @@
 # hp-charge-limit-rs
 
+[社群繁體中文版使用說明](README.zh-TW.md) · 桌面介面可切換 English／繁體中文。
+
 Stop your HP laptop from charging past a limit you choose, for example 80%.
 Keeping a lithium-ion battery below full while plugged in all day helps it last
 longer. Works on Linux and Windows, on many Victus, OMEN and other HP laptops

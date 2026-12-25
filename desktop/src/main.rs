@@ -13,6 +13,7 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 
+use hp_charge_limit_desktop::i18n::{self, t, tr};
 use hp_charge_limit_desktop::{
     Action, ServiceStatus, TrayState, autostart_enabled, perform, set_autostart, tray_state,
 };
@@ -76,6 +77,7 @@ impl Controller {
 
     /// Re-read state and redraw without holding the menu lock during CLI I/O.
     pub fn refresh(&self) {
+        i18n::reload();
         if !self.is_running() {
             return;
         }
@@ -238,15 +240,15 @@ impl Snapshot {
 
     pub fn bypass_label(&self) -> &'static str {
         if self.tray.bypass {
-            "Resume limiting"
+            t("Resume limiting")
         } else {
-            "Charge to full"
+            t("Charge to full")
         }
     }
 
     /// The service line; points at the dashboard when the service is not running.
     pub fn status_text(&self) -> String {
-        match &self.tray.service {
+        let text = match &self.tray.service {
             ServiceStatus::Running => {
                 let charge = self
                     .tray
@@ -265,7 +267,8 @@ impl Snapshot {
                 "Service not installed — open the dashboard to set it up".into()
             }
             ServiceStatus::Unavailable(error) => format!("Service status unavailable: {error}"),
-        }
+        };
+        tr(text)
     }
 
     /// The disabled status line: service summary plus the last error or
@@ -273,14 +276,14 @@ impl Snapshot {
     pub fn menu_status(&self) -> String {
         match self.notice.as_deref().map(str::trim) {
             Some(notice) if !notice.is_empty() => {
-                format!("{} · {}", self.status_text(), compact(notice))
+                format!("{} · {}", self.status_text(), compact(&tr(notice)))
             }
             _ => self.status_text(),
         }
     }
 
     pub fn tooltip(&self) -> String {
-        match &self.tray.service {
+        let text = match &self.tray.service {
             ServiceStatus::Running => self.tray.capacity.map_or_else(
                 || TRAY_TITLE.to_string(),
                 |capacity| format!("{TRAY_TITLE} — {capacity}%"),
@@ -291,7 +294,8 @@ impl Snapshot {
             ServiceStatus::Unavailable(error) => {
                 format!("{TRAY_TITLE} — status unavailable: {error}")
             }
-        }
+        };
+        tr(text)
     }
 }
 

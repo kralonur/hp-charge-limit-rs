@@ -1,3 +1,4 @@
+use hp_charge_limit_desktop::i18n::tr;
 use super::Dashboard;
 use gpui_kit::component::{
     ActiveTheme, Disableable, StyledExt,
@@ -107,11 +108,13 @@ impl Dashboard {
         if !self.can_run_tool(action) {
             return;
         }
+        let title = tr(title);
+        let detail = tr(detail);
         let answer = window.prompt(
             PromptLevel::Warning,
-            title,
-            Some(detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(button)],
+            &title,
+            Some(&detail),
+            &[PromptButton::cancel(tr("Cancel")), PromptButton::new(tr(button))],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -131,7 +134,7 @@ impl Dashboard {
     ) -> Button {
         Button::new(id)
             .outline()
-            .label(label)
+            .label(tr(label))
             .disabled(!self.can_run_tool(action))
             .on_click(cx.listener(move |view, _, _, cx| view.run_action(action, cx)))
     }
@@ -148,7 +151,7 @@ impl Dashboard {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Service management"),
+                    .child(tr("Service management")),
             );
         #[cfg(windows)]
         let card = card.when(
@@ -163,24 +166,24 @@ impl Dashboard {
             },
         );
         card.when(*status == ServiceStatus::Stopped, |this| {
-                this.child(Checkbox::new("bypass-on-next-start").label("Allow full charging when the service starts")
+                this.child(Checkbox::new("bypass-on-next-start").label(tr("Allow full charging when the service starts"))
                     .checked(self.snapshot.bypass).disabled(self.applying.is_some())
                     .on_click(cx.listener(|view, enabled, _, cx| view.run_action(Action::Bypass(*enabled), cx))))
             })
             .when(*status == ServiceStatus::Running, |this| this.child(self.tool_button("stop-service", "Stop service", Action::Stop, cx)))
             .when_some(self.snapshot.startup.clone(), |this, setting| match setting {
-                Ok(enabled) => this.child(Checkbox::new("service-startup").label("Start service at boot")
+                Ok(enabled) => this.child(Checkbox::new("service-startup").label(tr("Start service at boot"))
                     .checked(enabled).disabled(self.applying.is_some())
                     .on_click(cx.listener(|view, enabled, _, cx| view.run_action(Action::Startup(*enabled), cx))))
-                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child("Turning off boot startup does not stop a running service. You can still start it manually.")),
-                Err(error) => this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(error)),
+                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child(tr("Turning off boot startup does not stop a running service. You can still start it manually."))),
+                Err(error) => this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(tr(error))),
             })
-            .when(self.snapshot.removable, |this| this.child(Button::new("remove-service").outline().label("Remove service")
+            .when(self.snapshot.removable, |this| this.child(Button::new("remove-service").outline().label(tr("Remove service"))
                 .disabled(!self.can_run_tool(Action::Uninstall))
                 .on_click(cx.listener(|view, _, window, cx| view.confirm_tool(Action::Uninstall, "Remove the charge limit service?",
                     "This stops the service and removes automatic charge limiting. Your desktop app and service logs are kept.", "Remove service", window, cx)))))
             .when(cfg!(target_os = "linux") && !self.snapshot.removable, |this| this.child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Packaged or customized units are not removed by this app. Use your system’s package manager to remove a packaged unit.")))
+                .child(tr("Packaged or customized units are not removed by this app. Use your system’s package manager to remove a packaged unit."))))
             .when_some(self.tool_report.clone().filter(|(action, _, _)| is_service_tool(*action)), |this, (_, error, message)| {
                 this.child(Self::feedback(error, message, cx))
             })
@@ -196,27 +199,27 @@ impl Dashboard {
             .as_ref()
             .filter(|(action, _, _)| !is_service_tool(*action));
         let card = div().v_flex().gap_3().p_5().rounded_xl().border_1().border_color(cx.theme().border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Diagnostics & manual control"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Diagnostics & manual control")))
             .child(div().h_flex().flex_wrap().gap_2()
                 .child(self.tool_button("read-diagnostics", "Run diagnostics", Action::Diagnose, cx))
                 .child(self.tool_button("read-mode", "Read firmware mode", Action::ReadMode, cx))
                 .child(self.tool_button("read-logs", "View service logs", Action::Logs, cx)))
             .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Stop the service before setting a mode manually. A manual setting is temporary; the service will take over again when started."))
+                .child(tr("Stop the service before setting a mode manually. A manual setting is temporary; the service will take over again when started.")))
             .child(div().h_flex().flex_wrap().gap_2().children([
                 (Mode::Auto, "manual-auto", "Set Auto"),
                 (Mode::Inhibit, "manual-inhibit", "Set Inhibit"),
                 (Mode::Hold, "manual-hold", "Set Hold"),
             ].map(|(mode, id, label)| {
                 let action = Action::SetMode(mode);
-                Button::new(id).outline().label(label).disabled(!self.can_run_tool(action))
+                Button::new(id).outline().label(tr(label)).disabled(!self.can_run_tool(action))
                     .on_click(cx.listener(move |view, _, window, cx| view.confirm_tool(action, label,
                         "Firmware readback does not prove the battery is not charging. Verify with a charging check.", label, window, cx)))
             })))
             .when_some(diagnostic, |this, (_, error, message)| this
                 .child(Self::feedback(*error, message.clone(), cx))
                 // On Windows the elevated CLI shows the report in its own dialog; only a placeholder reaches us.
-                .when(cfg!(not(windows)), |this| this.child(Button::new("copy-diagnostics").ghost().label("Copy report")
+                .when(cfg!(not(windows)), |this| this.child(Button::new("copy-diagnostics").ghost().label(tr("Copy report"))
                     .on_click({ let message = message.clone(); move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone())) }))))
             .child(self.charging_check(window, cx));
         #[cfg(target_os = "linux")]
@@ -231,7 +234,7 @@ impl Dashboard {
             })
             .child(
                 Checkbox::new("listen-notify")
-                    .label("Show charge notifications while this window is open")
+                    .label(tr("Show charge notifications while this window is open"))
                     .checked(self.notifications.is_some())
                     .disabled(self.applying.is_some())
                     .on_click(cx.listener(|view, enabled: &bool, _, cx| {
@@ -261,13 +264,13 @@ impl Dashboard {
             InputState::new(window, cx).default_value("300")
         });
         div().v_flex().gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Timed charging check"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Timed charging check")))
             .child(div().text_xs().text_color(cx.theme().muted_foreground)
-                .child("Plug in the adapter and keep the power source and charge mode unchanged during the check. A few minutes is usually more useful than a few seconds."))
+                .child(tr("Plug in the adapter and keep the power source and charge mode unchanged during the check. A few minutes is usually more useful than a few seconds.")))
             .child(div().h_flex().gap_2().items_center()
                 .child(Input::new(&input).w_24().disabled(busy))
-                .child(div().child("seconds"))
-                .child(Button::new("watch-charge").outline().label(if busy { "Cancel check" } else { "Start check" })
+                .child(div().child(tr("seconds")))
+                .child(Button::new("watch-charge").outline().label(tr(if busy { "Cancel check" } else { "Start check" }))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if view.watch_task.take().is_some() {
                             view.watch_report = Some((false, "Check cancelled.".into()));
