@@ -52,6 +52,18 @@ The workflow can also be run manually to build downloadable Actions
 artifacts without publishing a release. An existing release must be
 removed before rerunning its publishing job.
 
+### Correcting published release notes
+
+To correct a published description, edit [`release-notes/<tag>.md`](../release-notes/)
+in a pull request. Use the exact tag, including any prerelease suffix. On a push
+to `main`, the [sync workflow](../.github/workflows/release-notes.yml) updates
+only the body of the matching published release. It never changes tags or assets.
+Adding, renaming or deleting a file does not publish, update or remove a release.
+
+Keep the notes nonempty and under 10,000 characters. If someone edited the
+description directly on GitHub, first bring the file in line with the live
+text in a separate merge. Then submit the correction.
+
 ## Code layout
 
 `main.rs` only parses the CLI and calls `hp_charge_limit_rs::run` (`lib.rs`).
