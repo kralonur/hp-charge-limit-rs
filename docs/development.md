@@ -25,19 +25,33 @@ the Windows GUI/tray ZIP and unsigned Inno Setup installer. Successful optional 
 CLI publication. Optional failures do not block the CLI
 release.
 
-Use a pull request with a descriptive title and label it `bug`,
-`enhancement` or `documentation` for GitHub's generated release notes.
-Other changes appear under Maintenance. Wait for both desktop checks.
-Prefer squash for a single change; rebase when the commits stand on their own.
+Use a descriptive PR title and label changes `bug`, `enhancement` or
+`documentation` as appropriate. Prefer squash for a single change; rebase
+when the commits stand on their own.
 
-Set the version in the root `Cargo.toml` and refresh the root `Cargo.lock`.
-Verify all three workspaces with `--locked`. After the version PR merges,
-tag the merged commit on an up-to-date local `main`:
+### Preparing a release
+
+In the same PR, set the version in the root `Cargo.toml`, refresh `Cargo.lock`
+and write [`release-notes/<tag>.md`](../release-notes/) with the full tag,
+for example `release-notes/v0.6.5.md` or `release-notes/v0.6.5-beta.1.md`.
+Describe the changes for users. Credit external fixes, reports, suggestions
+and testing with `@username` beside the relevant change and link the evidence.
+Leave downloads and checksums in Assets. Only report tests already completed.
+
+The [notes check](../.github/workflows/check-release-notes.yml) runs on release
+PRs and again on the tag. Notes must be nonblank, under 10,000 characters and
+free of template placeholders. End with a full changelog link to the exact
+tag (full history for a first release). The publisher uses the tag as the title
+and the validated Markdown from that commit as the body. Missing or invalid
+notes block publication. There is no generated fallback.
+
+Verify all three workspaces with `--locked` and wait for both desktop checks
+and the notes check. After merging, tag the reviewed commit on an up-to-date
+local `main`:
 
 ```sh
-version=$(cargo pkgid | cut -d'#' -f2)
+version=$(cargo pkgid --locked | awk -F'[#@]' '{print $NF}')
 git tag "v$version"
-git push origin main
 git push origin "v$version"
 ```
 
@@ -49,8 +63,8 @@ prerelease, which never becomes the repository's latest release.
 The tag must match the package version. GitHub Actions publishes the
 release and assets using its built-in token; no personal token is needed.
 The workflow can also be run manually to build downloadable Actions
-artifacts without publishing a release. An existing release must be
-removed before rerunning its publishing job.
+artifacts without publishing a release. Do not rerun publication to
+correct an existing description.
 
 ### Correcting published release notes
 
